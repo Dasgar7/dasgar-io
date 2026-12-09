@@ -40,6 +40,54 @@
       "created_at": "2026-12-09T17:11:10.283Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "1fcfb446-5be1-421b-8d43-1e369ee8cd76",
+      "role": "agent",
+      "content": "Your weekly Google allowance for this model is used up.\nIt comes back in about 7 days.\nTwo ways to keep going now:\n- Pick another model in the app — each family has its own allowance, and the picker shows what's left.\n- Get more from Google: https://antigravity.google/g1-upgrade",
+      "status": "error",
+      "model": "claude-opus-5-5-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "9ab120a7-832a-4eac-bc7a-528e471c20e6",
+      "created_at": "2026-12-09T17:20:04.750Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "63c4f238-81dc-428d-aeed-5595ffcc83eb",
+      "role": "user",
+      "content": "Cool, just add joystick.",
+      "status": "pending",
+      "model": "claude-opus-5-5-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-09T17:20:04.751Z",
+      "sender": "ios",
+      "is_cancelled": false
+    },
+    {
+      "id": "e8b04e72-da7c-4eb8-b44f-7cf439b07e90",
+      "role": "agent",
+      "content": "Your weekly Google allowance for this model is used up.\nIt comes back in about 7 days.\nTwo ways to keep going now:\n- Pick another model in the app — each family has its own allowance, and the picker shows what's left.\n- Get more from Google: https://antigravity.google/g1-upgrade",
+      "status": "error",
+      "model": "claude-opus-5-5-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "63c4f238-81dc-428d-aeed-5595ffcc83eb",
+      "created_at": "2026-12-09T17:20:07.601Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "d1810909-a71a-4c5b-ab4c-ba23bccd667c",
+      "role": "user",
+      "content": "Continue",
+      "status": "pending",
+      "model": "gemini-4-neon-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-09T17:21:06.759Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }

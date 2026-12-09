@@ -271,18 +271,16 @@ kbd {
 
 .mode-pill {
   min-height: 34px;
-  padding: 6px 4px;
+  padding: 6px 2px;
   border-radius: 9px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   color: var(--text-secondary);
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.15s ease;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .mode-pill:hover {
@@ -998,7 +996,7 @@ html:not(.touch) .minimap-wrap {
   }
 }
 
-/* ---------- Floating Joystick ---------- */
+/* ---------- Floating + Docked Virtual Joystick ---------- */
 .joystick {
   position: fixed;
   left: 0;
@@ -1007,6 +1005,12 @@ html:not(.touch) .minimap-wrap {
   height: 0;
   z-index: 15;
   pointer-events: none;
+  opacity: 0.58;
+  transition: opacity 0.15s ease;
+}
+
+.joystick.active {
+  opacity: 1;
 }
 
 .joystick-base {
@@ -1016,9 +1020,19 @@ html:not(.touch) .minimap-wrap {
   left: -62px;
   top: -62px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.14) 100%);
-  border: 2px solid rgba(255, 255, 255, 0.28);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.16) 100%);
+  border: 2px solid rgba(255, 255, 255, 0.34);
   box-shadow: 0 0 24px rgba(0, 0, 0, 0.25);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.joystick-base::before {
+  content: "";
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 255, 255, 0.18);
 }
 
 .joystick-knob {
@@ -1028,15 +1042,20 @@ html:not(.touch) .minimap-wrap {
   left: -28px;
   top: -28px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.75), rgba(148, 163, 255, 0.45));
-  border: 2px solid rgba(255, 255, 255, 0.6);
+  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.85), rgba(129, 140, 248, 0.58));
+  border: 2px solid rgba(255, 255, 255, 0.72);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   will-change: transform;
+  pointer-events: none;
 }
 
 html[data-theme="light"] .joystick-base {
-  background: radial-gradient(circle, rgba(15, 23, 42, 0.04) 0%, rgba(15, 23, 42, 0.1) 100%);
-  border-color: rgba(15, 23, 42, 0.22);
+  background: radial-gradient(circle, rgba(15, 23, 42, 0.05) 0%, rgba(15, 23, 42, 0.12) 100%);
+  border-color: rgba(15, 23, 42, 0.28);
+}
+
+html[data-theme="light"] .joystick-base::before {
+  border-color: rgba(15, 23, 42, 0.16);
 }
 
 /* ---------- Touch Action Buttons ---------- */

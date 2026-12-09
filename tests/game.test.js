@@ -62,7 +62,15 @@ test('splitting halves cell mass, launches child, and enforces max 16 cells', ()
 test('ejecting mass deducts cost and feeds virus to spawn a new shot virus', () => {
   const game = new DasgarGame();
   const human = game.spawnHuman({ name: 'Feeder' });
+  // Isolate from random bots and arena edges
+  for (const [pid, p] of game.players.entries()) {
+    if (pid !== human.id) p.cells = [];
+  }
+  game.cells = [...human.cells];
+
   const cell = human.cells[0];
+  cell.x = 2000;
+  cell.y = 2000;
   cell.setMass(300);
 
   // Place a virus directly in front of the player
@@ -72,15 +80,18 @@ test('ejecting mass deducts cost and feeds virus to spawn a new shot virus', () 
 
   human.targetX = virus.x + 200;
   human.targetY = virus.y;
+  human.speedMul = 0;
 
+  const startMass = cell.mass;
   // Fire 8 ejected globs into the virus
   for (let i = 0; i < 8; i++) {
-    game.ejectHuman();
+    assert.equal(game.ejectHuman(), true);
     for (let step = 0; step < 12; step++) {
       game.update(0.03);
     }
   }
 
+  assert.ok(cell.mass < startMass - CONFIG.EJECT_COST * 6, 'ejecting should deduct mass');
   assert.ok(game.viruses.length >= 2, 'feeding a virus enough times should launch a second virus');
 });
 

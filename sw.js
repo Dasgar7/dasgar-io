@@ -1,7 +1,7 @@
 // Dasgar.io service worker: network-first (always fresh when online), cache fallback (works offline)
 'use strict';
 
-const CACHE_NAME = 'dasgar-io-v2';
+const CACHE_NAME = 'dasgar-io-v3';
 const ASSETS = [
   './',
   './index.html',

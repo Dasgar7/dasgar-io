@@ -11,7 +11,7 @@
   const STORAGE_KEY = 'dasgar_io_prefs_v1';
 
   // ---------- Device detection ----------
-  const isTouchDevice =
+  let isTouchDevice =
     (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
     'ontouchstart' in window ||
     navigator.maxTouchPoints > 0;
@@ -24,6 +24,18 @@
     navigator.standalone === true;
 
   document.documentElement.classList.toggle('touch', isTouchDevice);
+
+  function enableTouchMode() {
+    if (isTouchDevice) return;
+    isTouchDevice = true;
+    document.documentElement.classList.add('touch');
+    controlStyleRow.classList.remove('hidden');
+    hapticsToggle.classList.remove('hidden');
+    if (game.state === 'playing') {
+      mobileActions.classList.remove('hidden');
+      syncJoystickDock();
+    }
+  }
 
   // ---------- Preferences ----------
   function loadPrefs() {
@@ -163,6 +175,7 @@
   const touchToast = $('touchToast');
 
   const joystickEl = $('joystick');
+  const joystickBase = joystickEl.querySelector('.joystick-base');
   const joystickKnob = $('joystickKnob');
   const mobileActions = $('mobileActions');
   const btnMobileSplit = $('btnMobileSplit');
@@ -323,12 +336,40 @@
     btnHudFullscreen.classList.remove('hidden');
   }
 
+  function getJoystickDockPos() {
+    const compact = window.innerHeight <= 500;
+    const x = compact ? 92 : 98;
+    const y = window.innerHeight - (compact ? 84 : 106);
+    return { x, y };
+  }
+
+  function syncJoystickDock() {
+    const shouldDock =
+      game.state === 'playing' && isTouchDevice && prefs.controlStyle === 'joystick';
+    if (!shouldDock) {
+      joystickEl.classList.add('hidden');
+      joystickEl.classList.remove('active');
+      return;
+    }
+    if (!joy.active) {
+      const dock = getJoystickDockPos();
+      joy.baseX = dock.x;
+      joy.baseY = dock.y;
+      placeJoystick();
+      joystickKnob.style.transform = 'translate(0px, 0px)';
+      joystickEl.classList.remove('active');
+    }
+    joystickEl.classList.remove('hidden');
+  }
+
   // ---------- Screens ----------
   function resetTouchState() {
     joy.active = false;
     joy.pointerId = null;
     joy.hasDir = false;
     joy.mag = 0;
+    joystickEl.classList.remove('active');
+    joystickKnob.style.transform = 'translate(0px, 0px)';
     joystickEl.classList.add('hidden');
     followPointerId = null;
     ejectHeldTouch = false;
@@ -392,6 +433,7 @@
     scoreCard.classList.remove('hidden');
     spectateBanner.classList.add('hidden');
     mobileActions.classList.toggle('hidden', !isTouchDevice);
+    syncJoystickDock();
     showTouchTutorial();
   }
 
@@ -505,8 +547,59 @@
     }
   }
 
-  window.addEventListener('resize', () => renderer.resize());
-  window.addEventListener('orientationchange', () => setTimeout(() => renderer.resize(), 120));
+  window.addEventListener('resize', () => {
+    renderer.resize();
+    syncJoystickDock();
+  });
+  window.addEventListener('orientationchange', () =>
+    setTimeout(() => {
+      renderer.resize();
+      syncJoystickDock();
+    }, 120)
+  );
+
+  function startJoystickPointer(e, useCurrentDock) {
+    if (joy.active) return; // one steering thumb at a time
+    joy.active = true;
+    joy.pointerId = e.pointerId;
+    if (useCurrentDock) {
+      const dock = getJoystickDockPos();
+      joy.baseX = dock.x;
+      joy.baseY = dock.y;
+      placeJoystick();
+      updateJoystick(e.clientX, e.clientY);
+    } else {
+      joy.baseX = e.clientX;
+      joy.baseY = e.clientY;
+      joy.mag = 0;
+      placeJoystick();
+      joystickKnob.style.transform = 'translate(0px, 0px)';
+    }
+    joystickEl.classList.remove('hidden');
+    joystickEl.classList.add('active');
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch (_) {
+      // ignore
+    }
+  }
+
+  // Pressing directly on the docked joystick pad anchors from its center immediately
+  joystickBase.addEventListener('pointerdown', (e) => {
+    sound.init();
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.pointerType !== 'mouse') enableTouchMode();
+    if (game.state !== 'playing') return;
+    startJoystickPointer(e, true);
+  });
+  joystickBase.addEventListener('pointermove', (e) => {
+    if (joy.active && e.pointerId === joy.pointerId) {
+      updateJoystick(e.clientX, e.clientY);
+    }
+  });
+  joystickBase.addEventListener('pointerup', endPointer);
+  joystickBase.addEventListener('pointercancel', endPointer);
 
   // Pointer events unify mouse, touch, and pen with proper multi-touch ids
   canvas.addEventListener('pointerdown', (e) => {
@@ -518,19 +611,12 @@
       joy.hasDir = false;
       return;
     }
+    enableTouchMode();
     e.preventDefault();
     if (game.state !== 'playing') return;
 
     if (prefs.controlStyle === 'joystick') {
-      if (joy.active) return; // one steering thumb at a time
-      joy.active = true;
-      joy.pointerId = e.pointerId;
-      joy.baseX = e.clientX;
-      joy.baseY = e.clientY;
-      joy.mag = 0;
-      placeJoystick();
-      joystickKnob.style.transform = 'translate(0px, 0px)';
-      joystickEl.classList.remove('hidden');
+      startJoystickPointer(e, false);
     } else if (followPointerId === null) {
       followPointerId = e.pointerId;
       pointerScreenX = e.clientX;
@@ -538,11 +624,11 @@
       pointerActive = true;
       joy.hasDir = false;
       dismissTouchTutorial();
-    }
-    try {
-      canvas.setPointerCapture(e.pointerId);
-    } catch (_) {
-      // ignore
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch (_) {
+        // ignore
+      }
     }
   });
 
@@ -566,7 +652,8 @@
     if (joy.active && e.pointerId === joy.pointerId) {
       joy.active = false;
       joy.pointerId = null;
-      joystickEl.classList.add('hidden');
+      joystickEl.classList.remove('active');
+      syncJoystickDock();
       // Like Agar.io mobile, the blob keeps drifting in the last direction.
     }
     if (e.pointerId === followPointerId) {
@@ -694,6 +781,7 @@
     if (!btn) return;
     prefs.controlStyle = btn.dataset.style === 'follow' ? 'follow' : 'joystick';
     applyPrefs();
+    syncJoystickDock();
   });
 
   const toggleBindings = [

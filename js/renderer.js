@@ -310,24 +310,27 @@
           ctx.textBaseline = 'middle';
           ctx.lineJoin = 'round';
 
-          const showBoth = this.settings.showNames && cell.name && this.settings.showMass && r >= 26;
-          if (this.settings.showNames && cell.name) {
+          const drawName = Boolean(this.settings.showNames && cell.name);
+          const drawMass = Boolean(this.settings.showMass && (r >= 28 || (!drawName && r >= 20)));
+          const showBoth = drawName && drawMass;
+
+          if (drawName) {
             ctx.font = `800 ${Math.round(fontSize)}px "Inter", system-ui, -apple-system, sans-serif`;
             ctx.lineWidth = Math.max(2.5, fontSize * 0.16);
             ctx.strokeStyle = 'rgba(0, 0, 0, 0.78)';
             ctx.fillStyle = '#ffffff';
-            const ny = showBoth ? cell.y - fontSize * 0.28 : cell.y;
+            const ny = showBoth ? cell.y - fontSize * 0.34 : cell.y;
             ctx.strokeText(cell.name, cell.x, ny);
             ctx.fillText(cell.name, cell.x, ny);
           }
 
-          if (this.settings.showMass && r >= 24) {
-            const massFont = Math.max(10, Math.round(fontSize * 0.56));
+          if (drawMass) {
+            const massFont = Math.max(10, Math.round(fontSize * 0.54));
             ctx.font = `700 ${massFont}px "Inter", system-ui, -apple-system, sans-serif`;
             ctx.lineWidth = Math.max(2, massFont * 0.18);
             ctx.strokeStyle = 'rgba(0, 0, 0, 0.72)';
             ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-            const my = showBoth ? cell.y + fontSize * 0.48 : cell.y;
+            const my = showBoth ? cell.y + fontSize * 0.52 : cell.y;
             const massStr = `${Math.floor(cell.mass)}`;
             ctx.strokeText(massStr, cell.x, my);
             ctx.fillText(massStr, cell.x, my);
