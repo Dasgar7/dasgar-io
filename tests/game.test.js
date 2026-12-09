@@ -116,6 +116,46 @@ test('sibling cells re-merge once mergeTimer reaches zero', () => {
   assert.ok(human.cells[0].mass > 115);
 });
 
+test('joystick steering moves the blob in the stick direction and scales speed by deflection', () => {
+  const run = (magnitude) => {
+    const game = new DasgarGame();
+    const human = game.spawnHuman({ name: 'Thumb' });
+    const cell = human.cells[0];
+    // Park the blob in the middle of the arena, away from walls
+    cell.x = game.worldSize / 2;
+    cell.y = game.worldSize / 2;
+    cell.vx = 0;
+    cell.vy = 0;
+    const startX = cell.x;
+    const startY = cell.y;
+    for (let i = 0; i < 30; i++) {
+      game.setHumanDirection(0, -1, magnitude); // push stick straight up
+      game.update(1 / 60);
+    }
+    return { dx: cell.x - startX, dy: cell.y - startY, human };
+  };
+
+  const full = run(1);
+  assert.ok(full.dy < -40, 'full deflection should move the blob upward');
+  assert.ok(Math.abs(full.dx) < Math.abs(full.dy) * 0.25, 'movement should follow the stick axis');
+
+  const half = run(0.5);
+  assert.ok(half.dy < 0 && Math.abs(half.dy) < Math.abs(full.dy) * 0.75, 'half deflection should be slower');
+
+  const idle = run(0);
+  assert.ok(Math.abs(idle.dy) < 5 && Math.abs(idle.dx) < 5, 'zero deflection should keep the blob still');
+  assert.equal(idle.human.speedMul, 0);
+});
+
+test('setHumanTarget restores full speed after joystick idle', () => {
+  const game = new DasgarGame();
+  const human = game.spawnHuman({ name: 'Mouse' });
+  game.setHumanDirection(1, 0, 0);
+  assert.equal(human.speedMul, 0);
+  game.setHumanTarget(100, 100);
+  assert.equal(human.speedMul, 1);
+});
+
 test('all 4 game modes initialize and simulate cleanly without errors', () => {
   for (const modeId of Object.keys(CONFIG.MODES)) {
     const game = new DasgarGame();

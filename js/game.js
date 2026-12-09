@@ -325,6 +325,7 @@
         cells: [cell],
         targetX: pos.x + 120,
         targetY: pos.y,
+        speedMul: 1,
         brain: null,
         respawnTimer: 0,
       };
@@ -373,6 +374,36 @@
       if (!human) return;
       human.targetX = worldX;
       human.targetY = worldY;
+      human.speedMul = 1;
+    }
+
+    // Joystick steering: direction vector (any length) + magnitude in [0, 1].
+    // Points the target far away in that direction so every cell travels in parallel,
+    // and scales speed by the joystick deflection (analog control like Agar.io mobile).
+    setHumanDirection(dx, dy, magnitude = 1) {
+      const human = this.getHumanPlayer();
+      if (!human || human.cells.length === 0) return;
+      const len = Math.hypot(dx, dy);
+      const mag = Math.max(0, Math.min(1, magnitude));
+      if (len < 1e-6 || mag <= 0) {
+        human.speedMul = 0;
+        return;
+      }
+      let cx = 0;
+      let cy = 0;
+      let total = 0;
+      for (let i = 0; i < human.cells.length; i++) {
+        const c = human.cells[i];
+        cx += c.x * c.mass;
+        cy += c.y * c.mass;
+        total += c.mass;
+      }
+      cx /= total;
+      cy /= total;
+      const reach = 1400;
+      human.targetX = cx + (dx / len) * reach;
+      human.targetY = cy + (dy / len) * reach;
+      human.speedMul = mag;
     }
 
     splitHuman() {
@@ -610,12 +641,13 @@
         const cell = this.cells[i];
         const owner = this.players.get(cell.ownerId);
         if (!owner) continue;
+        const speedMul = owner.speedMul === undefined ? 1 : owner.speedMul;
         cell.update(
           clampedDt,
           owner.targetX,
           owner.targetY,
           this.worldSize,
-          this.mode.speedScale,
+          this.mode.speedScale * speedMul,
           this.mode.decayScale
         );
       }

@@ -1,10 +1,11 @@
 {
   "name": "dasgar-io",
   "version": "1.0.0",
-  "description": "Dasgar.io — A fast-paced Agar.io clone with AI bots, skins, viruses, and 4 game modes.",
+  "description": "Dasgar.io — A mobile-first Agar.io clone (installable PWA) with AI bots, skins, viruses, and 4 game modes.",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test tests/game.test.js"
+    "test": "node --test tests/game.test.js",
+    "icons": "node tools/generate-icons.js"
   },
   "license": "MIT"
 }

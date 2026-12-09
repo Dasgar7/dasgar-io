@@ -23,19 +23,25 @@
         showSkins: true,
         showGrid: true,
         wobble: true,
+        hd: true,
+        viewScale: 1,
       };
 
       this.resize();
     }
 
     setSettings(partial) {
+      const hdChanged = partial.hd !== undefined && partial.hd !== this.settings.hd;
       Object.assign(this.settings, partial);
+      if (hdChanged) this.resize();
     }
 
     resize() {
       this.width = window.innerWidth;
       this.height = window.innerHeight;
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const nativeDpr = window.devicePixelRatio || 1;
+      // HD renders up to 2x; low-graphics mode renders at 1x for smooth FPS on phones
+      this.dpr = this.settings && this.settings.hd ? Math.min(nativeDpr, 2) : 1;
       this.canvas.width = Math.floor(this.width * this.dpr);
       this.canvas.height = Math.floor(this.height * this.dpr);
       this.canvas.style.width = `${this.width}px`;
@@ -49,8 +55,11 @@
       return { x: wx, y: wy };
     }
 
+    // Area-based scale keeps the visible world roughly constant in both portrait and
+    // landscape, so phones see a fair slice of the arena instead of a narrow strip.
     _viewportScale() {
-      return Math.max(this.width / 1360, this.height / 820, 0.72);
+      const area = this.width * this.height;
+      return Math.max(0.42, Math.sqrt(area / (1360 * 820))) * (this.settings.viewScale || 1);
     }
 
     render(game) {
@@ -249,9 +258,11 @@
       ctx.save();
       this._traceWobblyCellPath(ctx, cell, time);
 
-      // Subtle shadow for depth
-      ctx.shadowColor = dark ? 'rgba(0, 0, 0, 0.45)' : 'rgba(15, 23, 42, 0.16)';
-      ctx.shadowBlur = Math.min(18, r * 0.25);
+      // Subtle shadow for depth (skipped in low-graphics mode: shadowBlur is costly on mobile GPUs)
+      if (this.settings.hd) {
+        ctx.shadowColor = dark ? 'rgba(0, 0, 0, 0.45)' : 'rgba(15, 23, 42, 0.16)';
+        ctx.shadowBlur = Math.min(18, r * 0.25);
+      }
 
       const skinCanvas = this.settings.showSkins ? getSkinCanvas(cell.skin) : null;
       if (skinCanvas) {

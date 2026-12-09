@@ -2,9 +2,20 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Dasgar.io — Eat, Split &amp; Dominate</title>
-  <meta name="description" content="Dasgar.io is a fast-paced Agar.io clone. Eat pellets, split-kill rivals, shoot viruses, and climb to #1 on the leaderboard!" />
+  <meta name="description" content="Dasgar.io is a fast-paced Agar.io-style mobile game. Eat pellets, split-kill rivals, shoot viruses, and climb to #1 on the leaderboard!" />
+
+  <!-- Mobile web-app / PWA -->
+  <meta name="theme-color" content="#0b1020" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Dasgar.io" />
+  <meta name="format-detection" content="telephone=no" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%234361ee' stroke='%231e1b4b' stroke-width='6'/%3E%3Cpath d='M18 39 L16 24 L25 31 L32 18 L39 31 L48 24 L46 39 Z' fill='%23fbbf24' stroke='%2392400e' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
@@ -12,50 +23,73 @@
   <!-- Fullscreen Game Canvas -->
   <canvas id="gameCanvas" aria-label="Dasgar.io game arena"></canvas>
 
+  <!-- Floating virtual joystick (touch) -->
+  <div id="joystick" class="joystick hidden" aria-hidden="true">
+    <div class="joystick-base"></div>
+    <div id="joystickKnob" class="joystick-knob"></div>
+  </div>
+
   <!-- In-Game HUD -->
   <div id="hud" class="hud hidden">
-    <!-- Top-left quick controls -->
+    <!-- Top-left quick controls + score -->
     <div class="hud-top-left">
-      <button id="btnHudMenu" class="hud-icon-btn" title="Lobby / Menu (Esc)">
-        <span>Menu</span>
-      </button>
-      <button id="btnHudMute" class="hud-icon-btn" title="Toggle Sound">
-        <span id="muteLabel">SFX: On</span>
-      </button>
-      <button id="btnHudTheme" class="hud-icon-btn" title="Toggle Dark/Light Theme">
-        <span id="themeLabel">Dark</span>
-      </button>
-      <span id="spectateBanner" class="spectate-pill hidden">Spectating #1 · Press Play to join</span>
+      <div class="hud-btn-row">
+        <button id="btnHudMenu" class="hud-icon-btn" type="button" title="Lobby / Menu (Esc)" aria-label="Menu">
+          <span class="ico">☰</span><span class="lbl">Menu</span>
+        </button>
+        <button id="btnHudMute" class="hud-icon-btn" type="button" title="Toggle Sound" aria-label="Toggle sound">
+          <span class="ico" id="muteIcon">🔊</span><span class="lbl" id="muteLabel">SFX: On</span>
+        </button>
+        <button id="btnHudTheme" class="hud-icon-btn" type="button" title="Toggle Dark/Light Theme" aria-label="Toggle theme">
+          <span class="ico" id="themeIcon">🌙</span><span class="lbl" id="themeLabel">Dark</span>
+        </button>
+        <button id="btnHudFullscreen" class="hud-icon-btn hidden" type="button" title="Fullscreen" aria-label="Toggle fullscreen">
+          <span class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></span><span class="lbl">Fullscreen</span>
+        </button>
+      </div>
+
+      <div id="scoreCard" class="score-card">
+        <div class="score-row">
+          <span class="score-label">Mass</span>
+          <span id="hudMass" class="score-value">24</span>
+        </div>
+        <div class="score-sub">
+          <span>Rank <strong id="hudRank">—</strong></span>
+          <span>·</span>
+          <span>Cells <strong id="hudCells">1</strong>/16</span>
+        </div>
+      </div>
+
+      <span id="spectateBanner" class="spectate-pill hidden">Spectating #1 · Tap Menu to play</span>
     </div>
 
-    <!-- Top-right Leaderboard -->
-    <aside class="leaderboard-card" aria-label="Leaderboard">
-      <div class="leaderboard-header">
-        <span class="leaderboard-title">Leaderboard</span>
-        <span id="hudModeBadge" class="mode-badge">FFA</span>
-      </div>
-      <div id="teamBar" class="team-bar hidden" aria-label="Team dominance">
-        <div id="teamSeg0" class="team-seg red" style="width: 33.3%"></div>
-        <div id="teamSeg1" class="team-seg green" style="width: 33.3%"></div>
-        <div id="teamSeg2" class="team-seg blue" style="width: 33.4%"></div>
-      </div>
-      <ol id="leaderboardList" class="leaderboard-list"></ol>
-    </aside>
+    <!-- Top-right Leaderboard + minimap -->
+    <div class="hud-top-right">
+      <aside id="leaderboardCard" class="leaderboard-card" aria-label="Leaderboard">
+        <div class="leaderboard-header">
+          <span class="leaderboard-title">Leaderboard</span>
+          <span id="hudModeBadge" class="mode-badge">FFA</span>
+        </div>
+        <div id="teamBar" class="team-bar hidden" aria-label="Team dominance">
+          <div id="teamSeg0" class="team-seg red" style="width: 33.3%"></div>
+          <div id="teamSeg1" class="team-seg green" style="width: 33.3%"></div>
+          <div id="teamSeg2" class="team-seg blue" style="width: 33.4%"></div>
+        </div>
+        <ol id="leaderboardList" class="leaderboard-list"></ol>
+        <div id="leaderboardMore" class="leaderboard-more">Tap to expand</div>
+      </aside>
 
-    <!-- Bottom-left Player Stats -->
-    <div id="scoreCard" class="score-card">
-      <div class="score-row">
-        <span class="score-label">Mass</span>
-        <span id="hudMass" class="score-value">24</span>
-      </div>
-      <div class="score-sub">
-        <span>Rank <strong id="hudRank">—</strong></span>
-        <span>·</span>
-        <span>Cells <strong id="hudCells">1</strong>/16</span>
+      <div class="minimap-wrap">
+        <canvas id="minimapCanvas" width="150" height="150"></canvas>
+        <div class="minimap-legend">
+          <span><i class="dot dot-you"></i>You</span>
+          <span><i class="dot dot-leader"></i>#1</span>
+          <span><i class="dot dot-virus"></i>Virus</span>
+        </div>
       </div>
     </div>
 
-    <!-- Bottom-center Controls Hint -->
+    <!-- Bottom-center Controls Hint (desktop) -->
     <div class="controls-hint" id="controlsHint">
       <span><kbd>Mouse</kbd> Move</span>
       <span><kbd>Space</kbd> Split</span>
@@ -63,20 +97,21 @@
       <span><kbd>Esc</kbd> Menu</span>
     </div>
 
-    <!-- Bottom-right Minimap -->
-    <div class="minimap-wrap">
-      <canvas id="minimapCanvas" width="150" height="150"></canvas>
-      <div class="minimap-legend">
-        <span><i class="dot dot-you"></i>You</span>
-        <span><i class="dot dot-leader"></i>#1</span>
-        <span><i class="dot dot-virus"></i>Virus</span>
-      </div>
+    <!-- Touch tutorial toast -->
+    <div id="touchToast" class="touch-toast hidden">
+      <strong>Drag anywhere</strong> to move · <strong>SPLIT</strong> &amp; <strong>EJECT</strong> on the right
     </div>
 
-    <!-- Touch / Mobile Action Buttons -->
+    <!-- Touch Action Buttons (Agar.io-mobile style thumb cluster) -->
     <div id="mobileActions" class="mobile-actions hidden">
-      <button id="btnMobileEject" class="mobile-btn eject" type="button">Eject<br /><small>W</small></button>
-      <button id="btnMobileSplit" class="mobile-btn split" type="button">Split<br /><small>Space</small></button>
+      <button id="btnMobileEject" class="mobile-btn eject" type="button" aria-label="Eject mass">
+        <span class="mb-ico">●</span>
+        <span class="mb-lbl">EJECT</span>
+      </button>
+      <button id="btnMobileSplit" class="mobile-btn split" type="button" aria-label="Split">
+        <span class="mb-ico">◐</span>
+        <span class="mb-lbl">SPLIT</span>
+      </button>
     </div>
   </div>
 
@@ -90,7 +125,7 @@
 
       <div class="player-setup">
         <button id="btnOpenSkins" class="skin-trigger" type="button" title="Choose Skin &amp; Color">
-          <canvas id="selectedSkinPreview" width="68" height="68"></canvas>
+          <canvas id="selectedSkinPreview" width="128" height="128"></canvas>
           <span class="skin-trigger-badge">Skin</span>
         </button>
 
@@ -102,11 +137,15 @@
             maxlength="18"
             placeholder="Enter nickname..."
             autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            enterkeyhint="go"
           />
           <div class="mode-pills" id="modePills" role="radiogroup" aria-label="Game mode">
             <button type="button" class="mode-pill active" data-mode="ffa">FFA</button>
             <button type="button" class="mode-pill" data-mode="teams">Teams</button>
-            <button type="button" class="mode-pill" data-mode="experimental">Experimental</button>
+            <button type="button" class="mode-pill" data-mode="experimental">Exp.</button>
             <button type="button" class="mode-pill" data-mode="turbo">Turbo</button>
           </div>
         </div>
@@ -121,8 +160,24 @@
         <button id="btnSpectate" class="btn btn-secondary" type="button">Spectate</button>
       </div>
 
-      <details class="settings-panel" open>
-        <summary>Display &amp; Audio Settings</summary>
+      <div id="installRow" class="install-row hidden">
+        <button id="btnInstall" class="btn btn-install" type="button">📲 Install Dasgar.io</button>
+      </div>
+      <p id="iosInstallHint" class="ios-hint hidden">
+        📲 Play fullscreen: tap <strong>Share</strong> then <strong>Add to Home Screen</strong>.
+      </p>
+
+      <details id="settingsPanel" class="settings-panel" open>
+        <summary>Settings</summary>
+
+        <div id="controlStyleRow" class="control-style-row">
+          <span class="section-label">Touch Controls</span>
+          <div class="segmented" id="controlStyle" role="radiogroup" aria-label="Touch control style">
+            <button type="button" class="seg-btn active" data-style="joystick">🕹️ Joystick</button>
+            <button type="button" class="seg-btn" data-style="follow">👆 Follow Finger</button>
+          </div>
+        </div>
+
         <div class="settings-grid">
           <label class="toggle-item">
             <input type="checkbox" id="optDarkMode" checked />
@@ -148,11 +203,20 @@
             <input type="checkbox" id="optWobble" checked />
             <span>Jelly Wobble</span>
           </label>
+          <label class="toggle-item">
+            <input type="checkbox" id="optHd" checked />
+            <span>HD Graphics</span>
+          </label>
+          <label class="toggle-item" id="hapticsToggle">
+            <input type="checkbox" id="optHaptics" checked />
+            <span>Vibration</span>
+          </label>
         </div>
       </details>
 
       <footer class="lobby-tips">
-        <strong>Pro Tips:</strong> Press <kbd>Space</kbd> to split-launch at smaller blobs. Press <kbd>W</kbd> to shoot mass into green viruses (7 hits launches a virus!). Hide under viruses while small.
+        <span class="tips-desktop"><strong>Pro Tips:</strong> Press <kbd>Space</kbd> to split-launch at smaller blobs. Press <kbd>W</kbd> to shoot mass into green viruses (7 hits launches a virus!). Hide under viruses while small.</span>
+        <span class="tips-touch"><strong>Pro Tips:</strong> Drag anywhere to steer. Tap <strong>SPLIT</strong> to launch at smaller blobs. Hold <strong>EJECT</strong> to feed viruses (7 hits fires one!). Hide under viruses while small.</span>
       </footer>
     </div>
   </div>
@@ -199,6 +263,7 @@
           <strong id="statCellsEaten" class="stat-val">0</strong>
         </div>
       </div>
+      <p id="bestScoreText" class="best-score">Personal best: <strong id="statBest">0</strong></p>
 
       <div class="action-row">
         <button id="btnPlayAgain" class="btn btn-primary" type="button">Play Again</button>

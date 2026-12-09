@@ -1,4 +1,4 @@
-// Main UI controller, input handler, and animation loop for Dasgar.io
+// Main UI controller, input handler (mouse, keyboard, multi-touch), and animation loop for Dasgar.io
 (function () {
   'use strict';
 
@@ -10,7 +10,22 @@
 
   const STORAGE_KEY = 'dasgar_io_prefs_v1';
 
-  // Load saved preferences
+  // ---------- Device detection ----------
+  const isTouchDevice =
+    (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+    'ontouchstart' in window ||
+    navigator.maxTouchPoints > 0;
+  const isIOS =
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalone =
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+    (window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches) ||
+    navigator.standalone === true;
+
+  document.documentElement.classList.toggle('touch', isTouchDevice);
+
+  // ---------- Preferences ----------
   function loadPrefs() {
     const defaults = {
       nickname: '',
@@ -23,6 +38,11 @@
       showNames: true,
       showSkins: true,
       wobble: true,
+      hd: !isTouchDevice, // phones default to the faster renderer
+      haptics: true,
+      controlStyle: 'joystick',
+      bestMass: 0,
+      seenTouchTutorial: false,
     };
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -33,11 +53,11 @@
     }
   }
 
-  function savePrefs(prefs) {
+  function savePrefs(p) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(p));
     } catch (_) {
-      // ignore storage errors
+      // ignore storage errors (private mode etc.)
     }
   }
 
@@ -45,77 +65,145 @@
   const sound = new SoundManager();
   sound.setEnabled(prefs.sound);
 
-  // DOM Elements
-  const canvas = document.getElementById('gameCanvas');
-  const minimapCanvas = document.getElementById('minimapCanvas');
-  const hud = document.getElementById('hud');
-  const lobbyOverlay = document.getElementById('lobbyOverlay');
-  const skinModal = document.getElementById('skinModal');
-  const gameOverOverlay = document.getElementById('gameOverOverlay');
+  // ---------- Haptics ----------
+  function haptic(pattern) {
+    if (!prefs.haptics || !isTouchDevice) return;
+    if (navigator.vibrate) {
+      try {
+        navigator.vibrate(pattern);
+      } catch (_) {
+        // ignore
+      }
+    }
+  }
 
-  const nicknameInput = document.getElementById('nicknameInput');
-  const modePills = document.getElementById('modePills');
-  const modeDescription = document.getElementById('modeDescription');
-  const btnPlay = document.getElementById('btnPlay');
-  const btnSpectate = document.getElementById('btnSpectate');
-  const btnOpenSkins = document.getElementById('btnOpenSkins');
-  const btnCloseSkins = document.getElementById('btnCloseSkins');
-  const selectedSkinPreview = document.getElementById('selectedSkinPreview');
-  const colorSwatches = document.getElementById('colorSwatches');
-  const skinGrid = document.getElementById('skinGrid');
+  // Feedback bridge: the engine calls these hooks; we add sound + vibration.
+  const feedback = {
+    playPellet: () => sound.playPellet(),
+    playEatCell: (mass) => {
+      sound.playEatCell(mass);
+      haptic(18);
+    },
+    playSplit: () => {
+      sound.playSplit();
+      haptic(12);
+    },
+    playEject: () => {
+      sound.playEject();
+      haptic(6);
+    },
+    playVirusPop: () => {
+      sound.playVirusPop();
+      haptic([30, 30, 40]);
+    },
+    playMerge: () => sound.playMerge(),
+    playDeath: () => {
+      sound.playDeath();
+      haptic([60, 40, 120]);
+    },
+  };
 
-  const optDarkMode = document.getElementById('optDarkMode');
-  const optSound = document.getElementById('optSound');
-  const optShowMass = document.getElementById('optShowMass');
-  const optShowNames = document.getElementById('optShowNames');
-  const optShowSkins = document.getElementById('optShowSkins');
-  const optWobble = document.getElementById('optWobble');
+  // ---------- DOM ----------
+  const $ = (id) => document.getElementById(id);
+  const canvas = $('gameCanvas');
+  const minimapCanvas = $('minimapCanvas');
+  const hud = $('hud');
+  const lobbyOverlay = $('lobbyOverlay');
+  const skinModal = $('skinModal');
+  const gameOverOverlay = $('gameOverOverlay');
 
-  const btnHudMenu = document.getElementById('btnHudMenu');
-  const btnHudMute = document.getElementById('btnHudMute');
-  const btnHudTheme = document.getElementById('btnHudTheme');
-  const muteLabel = document.getElementById('muteLabel');
-  const themeLabel = document.getElementById('themeLabel');
-  const spectateBanner = document.getElementById('spectateBanner');
-  const hudModeBadge = document.getElementById('hudModeBadge');
-  const teamBar = document.getElementById('teamBar');
-  const teamSeg0 = document.getElementById('teamSeg0');
-  const teamSeg1 = document.getElementById('teamSeg1');
-  const teamSeg2 = document.getElementById('teamSeg2');
-  const leaderboardList = document.getElementById('leaderboardList');
-  const scoreCard = document.getElementById('scoreCard');
-  const hudMass = document.getElementById('hudMass');
-  const hudRank = document.getElementById('hudRank');
-  const hudCells = document.getElementById('hudCells');
+  const nicknameInput = $('nicknameInput');
+  const modePills = $('modePills');
+  const modeDescription = $('modeDescription');
+  const btnPlay = $('btnPlay');
+  const btnSpectate = $('btnSpectate');
+  const btnOpenSkins = $('btnOpenSkins');
+  const btnCloseSkins = $('btnCloseSkins');
+  const selectedSkinPreview = $('selectedSkinPreview');
+  const colorSwatches = $('colorSwatches');
+  const skinGrid = $('skinGrid');
+  const settingsPanel = $('settingsPanel');
+  const controlStyleRow = $('controlStyleRow');
+  const controlStyleEl = $('controlStyle');
+  const hapticsToggle = $('hapticsToggle');
+  const installRow = $('installRow');
+  const btnInstall = $('btnInstall');
+  const iosInstallHint = $('iosInstallHint');
 
-  const mobileActions = document.getElementById('mobileActions');
-  const btnMobileSplit = document.getElementById('btnMobileSplit');
-  const btnMobileEject = document.getElementById('btnMobileEject');
+  const optDarkMode = $('optDarkMode');
+  const optSound = $('optSound');
+  const optShowMass = $('optShowMass');
+  const optShowNames = $('optShowNames');
+  const optShowSkins = $('optShowSkins');
+  const optWobble = $('optWobble');
+  const optHd = $('optHd');
+  const optHaptics = $('optHaptics');
 
-  const killedByText = document.getElementById('killedByText');
-  const statPeakMass = document.getElementById('statPeakMass');
-  const statBestRank = document.getElementById('statBestRank');
-  const statTime = document.getElementById('statTime');
-  const statCellsEaten = document.getElementById('statCellsEaten');
-  const btnPlayAgain = document.getElementById('btnPlayAgain');
-  const btnBackToLobby = document.getElementById('btnBackToLobby');
+  const btnHudMenu = $('btnHudMenu');
+  const btnHudMute = $('btnHudMute');
+  const btnHudTheme = $('btnHudTheme');
+  const btnHudFullscreen = $('btnHudFullscreen');
+  const muteLabel = $('muteLabel');
+  const muteIcon = $('muteIcon');
+  const themeLabel = $('themeLabel');
+  const themeIcon = $('themeIcon');
+  const spectateBanner = $('spectateBanner');
+  const hudModeBadge = $('hudModeBadge');
+  const teamBar = $('teamBar');
+  const teamSeg0 = $('teamSeg0');
+  const teamSeg1 = $('teamSeg1');
+  const teamSeg2 = $('teamSeg2');
+  const leaderboardCard = $('leaderboardCard');
+  const leaderboardList = $('leaderboardList');
+  const leaderboardMore = $('leaderboardMore');
+  const scoreCard = $('scoreCard');
+  const hudMass = $('hudMass');
+  const hudRank = $('hudRank');
+  const hudCells = $('hudCells');
+  const touchToast = $('touchToast');
 
-  // Instantiate Engine & Renderer
-  const game = new DasgarGame(sound);
+  const joystickEl = $('joystick');
+  const joystickKnob = $('joystickKnob');
+  const mobileActions = $('mobileActions');
+  const btnMobileSplit = $('btnMobileSplit');
+  const btnMobileEject = $('btnMobileEject');
+
+  const killedByText = $('killedByText');
+  const statPeakMass = $('statPeakMass');
+  const statBestRank = $('statBestRank');
+  const statTime = $('statTime');
+  const statCellsEaten = $('statCellsEaten');
+  const statBest = $('statBest');
+  const bestScoreText = $('bestScoreText');
+  const btnPlayAgain = $('btnPlayAgain');
+  const btnBackToLobby = $('btnBackToLobby');
+
+  // ---------- Engine & Renderer ----------
+  const game = new DasgarGame(feedback);
   const renderer = new GameRenderer(canvas, minimapCanvas);
 
-  // Sync settings to DOM & renderer
   function applyPrefs() {
     document.documentElement.setAttribute('data-theme', prefs.darkMode ? 'dark' : 'light');
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) themeMeta.setAttribute('content', prefs.darkMode ? '#0b1020' : '#f4f7fb');
+
     optDarkMode.checked = prefs.darkMode;
     optSound.checked = prefs.sound;
     optShowMass.checked = prefs.showMass;
     optShowNames.checked = prefs.showNames;
     optShowSkins.checked = prefs.showSkins;
     optWobble.checked = prefs.wobble;
+    optHd.checked = prefs.hd;
+    optHaptics.checked = prefs.haptics;
 
     muteLabel.textContent = prefs.sound ? 'SFX: On' : 'SFX: Off';
+    muteIcon.textContent = prefs.sound ? '🔊' : '🔇';
     themeLabel.textContent = prefs.darkMode ? 'Dark' : 'Light';
+    themeIcon.textContent = prefs.darkMode ? '🌙' : '☀️';
+
+    controlStyleEl.querySelectorAll('.seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.style === prefs.controlStyle);
+    });
 
     sound.setEnabled(prefs.sound);
     renderer.setSettings({
@@ -124,6 +212,9 @@
       showNames: prefs.showNames,
       showSkins: prefs.showSkins,
       wobble: prefs.wobble,
+      hd: prefs.hd,
+      // Phones show a closer camera so blobs and text stay readable on small screens
+      viewScale: isTouchDevice ? 1.35 : 1,
     });
     renderSkinPreview(selectedSkinPreview, prefs.skin, prefs.color);
     savePrefs(prefs);
@@ -147,7 +238,7 @@
     savePrefs(prefs);
   }
 
-  // Build Skin & Color Picker
+  // ---------- Skin & Color Picker ----------
   function initSkinModal() {
     colorSwatches.innerHTML = '';
     CONFIG.CELL_PALETTE.forEach((pal) => {
@@ -156,6 +247,7 @@
       btn.className = 'color-swatch' + (prefs.color === pal.fill ? ' active' : '');
       btn.style.background = pal.fill;
       btn.title = pal.fill;
+      btn.setAttribute('aria-label', `Color ${pal.fill}`);
       btn.addEventListener('click', () => {
         prefs.color = pal.fill;
         prefs.skin = 'none';
@@ -205,18 +297,80 @@
     });
   }
 
-  // Show/hide screens
+  // ---------- Fullscreen ----------
+  const docEl = document.documentElement;
+  const canFullscreen = Boolean(docEl.requestFullscreen || docEl.webkitRequestFullscreen);
+
+  function isFullscreen() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  function toggleFullscreen() {
+    try {
+      if (isFullscreen()) {
+        (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      } else {
+        const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+        const result = req.call(docEl, { navigationUI: 'hide' });
+        if (result && result.catch) result.catch(() => {});
+      }
+    } catch (_) {
+      // Fullscreen may be blocked; ignore
+    }
+  }
+
+  if (canFullscreen && !isStandalone) {
+    btnHudFullscreen.classList.remove('hidden');
+  }
+
+  // ---------- Screens ----------
+  function resetTouchState() {
+    joy.active = false;
+    joy.pointerId = null;
+    joy.hasDir = false;
+    joy.mag = 0;
+    joystickEl.classList.add('hidden');
+    followPointerId = null;
+    ejectHeldTouch = false;
+    btnMobileEject.classList.remove('pressed');
+    btnMobileSplit.classList.remove('pressed');
+  }
+
   function showLobby() {
     lobbyOverlay.classList.remove('hidden');
     gameOverOverlay.classList.add('hidden');
     skinModal.classList.add('hidden');
     hud.classList.add('hidden');
+    touchToast.classList.add('hidden');
     game.state = 'menu';
-    nicknameInput.focus();
+    resetTouchState();
+    // Don't pop the on-screen keyboard on phones
+    if (!isTouchDevice) nicknameInput.focus();
+  }
+
+  let toastTimer = null;
+  function showTouchTutorial() {
+    if (!isTouchDevice || prefs.seenTouchTutorial) return;
+    touchToast.classList.remove('hidden', 'fade');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      touchToast.classList.add('fade');
+      toastTimer = setTimeout(() => touchToast.classList.add('hidden'), 650);
+    }, 3800);
+  }
+
+  function dismissTouchTutorial() {
+    if (prefs.seenTouchTutorial || touchToast.classList.contains('hidden')) return;
+    prefs.seenTouchTutorial = true;
+    savePrefs(prefs);
+    touchToast.classList.add('fade');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => touchToast.classList.add('hidden'), 650);
   }
 
   function startPlaying() {
     sound.init();
+    nicknameInput.blur();
     prefs.nickname = nicknameInput.value.trim();
     savePrefs(prefs);
 
@@ -229,6 +383,7 @@
       skin: prefs.skin,
       color: prefs.color,
     });
+    resetTouchState();
 
     lobbyOverlay.classList.add('hidden');
     gameOverOverlay.classList.add('hidden');
@@ -236,6 +391,8 @@
     hud.classList.remove('hidden');
     scoreCard.classList.remove('hidden');
     spectateBanner.classList.add('hidden');
+    mobileActions.classList.toggle('hidden', !isTouchDevice);
+    showTouchTutorial();
   }
 
   function startSpectating() {
@@ -244,10 +401,12 @@
       game.resetWorld(prefs.mode);
     }
     game.startSpectate();
+    resetTouchState();
     lobbyOverlay.classList.add('hidden');
     gameOverOverlay.classList.add('hidden');
     hud.classList.remove('hidden');
     scoreCard.classList.add('hidden');
+    mobileActions.classList.add('hidden');
     spectateBanner.classList.remove('hidden');
   }
 
@@ -258,15 +417,6 @@
     return `${m}:${rem < 10 ? '0' : ''}${rem}`;
   }
 
-  game.onGameOver = (stats) => {
-    killedByText.innerHTML = `Eliminated by <strong>${escapeHtml(stats.killedBy)}</strong>`;
-    statPeakMass.textContent = Math.floor(stats.peakMass).toLocaleString();
-    statBestRank.textContent = stats.highestRank < 999 ? `#${stats.highestRank}` : '—';
-    statTime.textContent = formatTime(stats.timeSurvived);
-    statCellsEaten.textContent = `${stats.cellsEaten}`;
-    gameOverOverlay.classList.remove('hidden');
-  };
-
   function escapeHtml(str) {
     return String(str)
       .replace(/&/g, '&amp;')
@@ -275,65 +425,207 @@
       .replace(/"/g, '&quot;');
   }
 
-  // Input state
+  game.onGameOver = (stats) => {
+    resetTouchState();
+    const peak = Math.floor(stats.peakMass);
+    const isNewBest = peak > (prefs.bestMass || 0);
+    if (isNewBest) {
+      prefs.bestMass = peak;
+      savePrefs(prefs);
+    }
+    killedByText.innerHTML = `Eliminated by <strong>${escapeHtml(stats.killedBy)}</strong>`;
+    statPeakMass.textContent = peak.toLocaleString();
+    statBestRank.textContent = stats.highestRank < 999 ? `#${stats.highestRank}` : '—';
+    statTime.textContent = formatTime(stats.timeSurvived);
+    statCellsEaten.textContent = `${stats.cellsEaten}`;
+    statBest.textContent = Math.floor(prefs.bestMass).toLocaleString();
+    bestScoreText.classList.toggle('new-best', isNewBest);
+    mobileActions.classList.add('hidden');
+    gameOverOverlay.classList.remove('hidden');
+  };
+
+  // ---------- Input state ----------
   let pointerScreenX = window.innerWidth / 2;
   let pointerScreenY = window.innerHeight / 2;
-  let pointerActive = false;
-  let wKeyHeld = false;
+  let pointerActive = false; // mouse or follow-finger has set a target
+  let followPointerId = null;
+  let ejectHeldKey = false;
+  let ejectHeldTouch = false;
   let ejectRepeatTimer = 0;
 
-  window.addEventListener('resize', () => renderer.resize());
+  const JOY_RADIUS = 62;
+  const JOY_DEADZONE = 0.12;
+  const joy = {
+    active: false,
+    pointerId: null,
+    baseX: 0,
+    baseY: 0,
+    dirX: 1,
+    dirY: 0,
+    mag: 0,
+    hasDir: false,
+  };
 
-  canvas.addEventListener('mousemove', (e) => {
-    pointerScreenX = e.clientX;
-    pointerScreenY = e.clientY;
-    pointerActive = true;
-  });
-
-  // Touch steering
-  const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-  if (isTouchDevice) {
-    mobileActions.classList.remove('hidden');
+  function placeJoystick() {
+    joystickEl.style.transform = `translate(${joy.baseX}px, ${joy.baseY}px)`;
   }
 
-  canvas.addEventListener(
-    'touchstart',
-    (e) => {
-      if (e.touches.length > 0) {
-        pointerScreenX = e.touches[0].clientX;
-        pointerScreenY = e.touches[0].clientY;
-        pointerActive = true;
-        mobileActions.classList.remove('hidden');
-      }
-    },
-    { passive: true }
-  );
+  function updateJoystick(x, y) {
+    let dx = x - joy.baseX;
+    let dy = y - joy.baseY;
+    let dist = Math.hypot(dx, dy);
 
-  canvas.addEventListener(
-    'touchmove',
-    (e) => {
-      if (e.touches.length > 0) {
-        pointerScreenX = e.touches[0].clientX;
-        pointerScreenY = e.touches[0].clientY;
-        pointerActive = true;
-      }
-    },
-    { passive: true }
-  );
+    // Floating base: if the thumb drags far past the rim, the base follows it
+    const maxTravel = JOY_RADIUS * 1.35;
+    if (dist > maxTravel) {
+      const excess = dist - maxTravel;
+      joy.baseX += (dx / dist) * excess;
+      joy.baseY += (dy / dist) * excess;
+      dx = x - joy.baseX;
+      dy = y - joy.baseY;
+      dist = Math.hypot(dx, dy);
+      placeJoystick();
+    }
 
-  btnMobileSplit.addEventListener('touchstart', (e) => {
+    const clamped = Math.min(dist, JOY_RADIUS);
+    const kx = dist > 0 ? (dx / dist) * clamped : 0;
+    const ky = dist > 0 ? (dy / dist) * clamped : 0;
+    joystickKnob.style.transform = `translate(${kx}px, ${ky}px)`;
+
+    const rawMag = Math.min(1, dist / JOY_RADIUS);
+    if (rawMag > JOY_DEADZONE) {
+      joy.dirX = dx / dist;
+      joy.dirY = dy / dist;
+      // Re-map so speed ramps smoothly from the edge of the deadzone
+      joy.mag = Math.min(1, (rawMag - JOY_DEADZONE) / (1 - JOY_DEADZONE) * 1.15);
+      joy.hasDir = true;
+      dismissTouchTutorial();
+    } else {
+      joy.mag = 0;
+    }
+  }
+
+  window.addEventListener('resize', () => renderer.resize());
+  window.addEventListener('orientationchange', () => setTimeout(() => renderer.resize(), 120));
+
+  // Pointer events unify mouse, touch, and pen with proper multi-touch ids
+  canvas.addEventListener('pointerdown', (e) => {
+    sound.init();
+    if (e.pointerType === 'mouse') {
+      pointerScreenX = e.clientX;
+      pointerScreenY = e.clientY;
+      pointerActive = true;
+      joy.hasDir = false;
+      return;
+    }
     e.preventDefault();
+    if (game.state !== 'playing') return;
+
+    if (prefs.controlStyle === 'joystick') {
+      if (joy.active) return; // one steering thumb at a time
+      joy.active = true;
+      joy.pointerId = e.pointerId;
+      joy.baseX = e.clientX;
+      joy.baseY = e.clientY;
+      joy.mag = 0;
+      placeJoystick();
+      joystickKnob.style.transform = 'translate(0px, 0px)';
+      joystickEl.classList.remove('hidden');
+    } else if (followPointerId === null) {
+      followPointerId = e.pointerId;
+      pointerScreenX = e.clientX;
+      pointerScreenY = e.clientY;
+      pointerActive = true;
+      joy.hasDir = false;
+      dismissTouchTutorial();
+    }
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch (_) {
+      // ignore
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'mouse') {
+      pointerScreenX = e.clientX;
+      pointerScreenY = e.clientY;
+      pointerActive = true;
+      joy.hasDir = false;
+      return;
+    }
+    if (joy.active && e.pointerId === joy.pointerId) {
+      updateJoystick(e.clientX, e.clientY);
+    } else if (e.pointerId === followPointerId) {
+      pointerScreenX = e.clientX;
+      pointerScreenY = e.clientY;
+    }
+  });
+
+  function endPointer(e) {
+    if (joy.active && e.pointerId === joy.pointerId) {
+      joy.active = false;
+      joy.pointerId = null;
+      joystickEl.classList.add('hidden');
+      // Like Agar.io mobile, the blob keeps drifting in the last direction.
+    }
+    if (e.pointerId === followPointerId) {
+      followPointerId = null;
+    }
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+
+  // Block iOS long-press magnifier / double-tap zoom / pinch on the game surface
+  canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+  canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  document.addEventListener('contextmenu', (e) => {
+    if (e.target === canvas || (e.target.closest && e.target.closest('.mobile-actions'))) e.preventDefault();
+  });
+
+  // ---------- Thumb buttons (multi-touch friendly) ----------
+  function bindActionButton(btn, onPress, onRelease) {
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      sound.init();
+      btn.classList.add('pressed');
+      try {
+        btn.setPointerCapture(e.pointerId);
+      } catch (_) {
+        // ignore
+      }
+      onPress();
+    });
+    const release = () => {
+      btn.classList.remove('pressed');
+      if (onRelease) onRelease();
+    };
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release);
+    btn.addEventListener('lostpointercapture', release);
+  }
+
+  bindActionButton(btnMobileSplit, () => {
     game.splitHuman();
+    dismissTouchTutorial();
   });
-  btnMobileSplit.addEventListener('click', () => game.splitHuman());
 
-  btnMobileEject.addEventListener('touchstart', (e) => {
-    e.preventDefault();
-    game.ejectHuman();
-  });
-  btnMobileEject.addEventListener('click', () => game.ejectHuman());
+  bindActionButton(
+    btnMobileEject,
+    () => {
+      ejectHeldTouch = true;
+      game.ejectHuman();
+      ejectRepeatTimer = 0.16;
+      dismissTouchTutorial();
+    },
+    () => {
+      ejectHeldTouch = false;
+    }
+  );
 
-  // Keyboard controls
+  // ---------- Keyboard ----------
   window.addEventListener('keydown', (e) => {
     const typingInInput = document.activeElement === nicknameInput;
 
@@ -346,7 +638,7 @@
       return;
     }
 
-    if (e.code === 'Enter') {
+    if (e.code === 'Enter' || e.key === 'Enter') {
       if (!lobbyOverlay.classList.contains('hidden') && skinModal.classList.contains('hidden')) {
         startPlaying();
       } else if (!gameOverOverlay.classList.contains('hidden')) {
@@ -359,13 +651,11 @@
 
     if (e.code === 'Space') {
       e.preventDefault();
-      if (!e.repeat) {
-        game.splitHuman();
-      }
+      if (!e.repeat) game.splitHuman();
     } else if (e.code === 'KeyW') {
       e.preventDefault();
-      if (!wKeyHeld) {
-        wKeyHeld = true;
+      if (!ejectHeldKey) {
+        ejectHeldKey = true;
         game.ejectHuman();
         ejectRepeatTimer = 0.14;
       }
@@ -373,17 +663,16 @@
   });
 
   window.addEventListener('keyup', (e) => {
-    if (e.code === 'KeyW') {
-      wKeyHeld = false;
-    }
+    if (e.code === 'KeyW') ejectHeldKey = false;
   });
 
-  // UI Event Bindings
+  // ---------- UI bindings ----------
   btnPlay.addEventListener('click', startPlaying);
   btnPlayAgain.addEventListener('click', startPlaying);
   btnSpectate.addEventListener('click', startSpectating);
   btnBackToLobby.addEventListener('click', showLobby);
   btnHudMenu.addEventListener('click', showLobby);
+  btnHudFullscreen.addEventListener('click', toggleFullscreen);
 
   btnOpenSkins.addEventListener('click', () => {
     updateSkinSelectionUI();
@@ -400,29 +689,29 @@
     selectMode(btn.dataset.mode, true);
   });
 
-  optDarkMode.addEventListener('change', () => {
-    prefs.darkMode = optDarkMode.checked;
+  controlStyleEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    prefs.controlStyle = btn.dataset.style === 'follow' ? 'follow' : 'joystick';
     applyPrefs();
   });
-  optSound.addEventListener('change', () => {
-    prefs.sound = optSound.checked;
-    applyPrefs();
-  });
-  optShowMass.addEventListener('change', () => {
-    prefs.showMass = optShowMass.checked;
-    applyPrefs();
-  });
-  optShowNames.addEventListener('change', () => {
-    prefs.showNames = optShowNames.checked;
-    applyPrefs();
-  });
-  optShowSkins.addEventListener('change', () => {
-    prefs.showSkins = optShowSkins.checked;
-    applyPrefs();
-  });
-  optWobble.addEventListener('change', () => {
-    prefs.wobble = optWobble.checked;
-    applyPrefs();
+
+  const toggleBindings = [
+    [optDarkMode, 'darkMode'],
+    [optSound, 'sound'],
+    [optShowMass, 'showMass'],
+    [optShowNames, 'showNames'],
+    [optShowSkins, 'showSkins'],
+    [optWobble, 'wobble'],
+    [optHd, 'hd'],
+    [optHaptics, 'haptics'],
+  ];
+  toggleBindings.forEach(([el, key]) => {
+    el.addEventListener('change', () => {
+      prefs[key] = el.checked;
+      applyPrefs();
+      if (key === 'haptics' && el.checked) haptic(20);
+    });
   });
 
   btnHudMute.addEventListener('click', () => {
@@ -434,8 +723,44 @@
     applyPrefs();
   });
 
-  // HUD updater (throttled cleanly)
-  let hudUiTimer = 0;
+  let leaderboardExpanded = false;
+  leaderboardCard.addEventListener('click', () => {
+    if (!isTouchDevice) return;
+    leaderboardExpanded = !leaderboardExpanded;
+    updateHUD();
+  });
+
+  // ---------- PWA: install prompt + service worker ----------
+  let deferredInstallPrompt = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    installRow.classList.remove('hidden');
+  });
+  btnInstall.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    try {
+      await deferredInstallPrompt.userChoice;
+    } catch (_) {
+      // ignore
+    }
+    deferredInstallPrompt = null;
+    installRow.classList.add('hidden');
+  });
+  window.addEventListener('appinstalled', () => installRow.classList.add('hidden'));
+
+  if (isIOS && !isStandalone) {
+    iosInstallHint.classList.remove('hidden');
+  }
+
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    });
+  }
+
+  // ---------- HUD ----------
   function updateHUD() {
     const human = game.getHumanPlayer();
     if (human && game.state === 'playing') {
@@ -451,8 +776,10 @@
       teamSeg2.style.width = `${(game.teamShares[2] * 100).toFixed(1)}%`;
     }
 
+    const limit = isTouchDevice && !leaderboardExpanded ? 5 : 10;
+    const entries = game.leaderboard.slice(0, limit);
     const frag = document.createDocumentFragment();
-    game.leaderboard.forEach((entry, idx) => {
+    entries.forEach((entry, idx) => {
       const li = document.createElement('li');
       if (entry.isHuman) li.classList.add('is-human');
       if (idx === 0) li.classList.add('is-leader');
@@ -469,35 +796,63 @@
       li.appendChild(massSpan);
       frag.appendChild(li);
     });
+
+    // On phones, always show your own rank even if you're outside the top 5
+    if (limit < 10 && game.humanRank && game.humanRank > limit && human) {
+      const li = document.createElement('li');
+      li.classList.add('is-human');
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'lb-name';
+      nameSpan.textContent = `${game.humanRank}. ${human.name}`;
+      const massSpan = document.createElement('span');
+      massSpan.className = 'lb-mass';
+      massSpan.textContent = Math.floor(game.getPlayerTotalMass(human)).toLocaleString();
+      li.appendChild(nameSpan);
+      li.appendChild(massSpan);
+      frag.appendChild(li);
+    }
+
     leaderboardList.innerHTML = '';
     leaderboardList.appendChild(frag);
+    leaderboardMore.textContent = leaderboardExpanded ? 'Tap to collapse' : 'Tap to expand';
   }
 
-  // Initialize UI state
+  // ---------- Init ----------
   nicknameInput.value = prefs.nickname || '';
+  if (isTouchDevice) {
+    settingsPanel.removeAttribute('open'); // keep the lobby compact on phones
+  } else {
+    controlStyleRow.classList.add('hidden');
+    hapticsToggle.classList.add('hidden');
+  }
   initSkinModal();
   selectMode(prefs.mode, true);
   applyPrefs();
 
-  // Main Animation Loop
+  // ---------- Main loop ----------
+  let hudUiTimer = 0;
   let lastTime = performance.now();
   function loop(now) {
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
 
-    // Continuous W eject when held
-    if (wKeyHeld && game.state === 'playing') {
-      ejectRepeatTimer -= dt;
-      if (ejectRepeatTimer <= 0) {
-        game.ejectHuman();
-        ejectRepeatTimer = 0.12;
+    if (game.state === 'playing') {
+      // Held eject (W key or touch button)
+      if (ejectHeldKey || ejectHeldTouch) {
+        ejectRepeatTimer -= dt;
+        if (ejectRepeatTimer <= 0) {
+          game.ejectHuman();
+          ejectRepeatTimer = 0.12;
+        }
       }
-    }
 
-    // Update human aim target from cursor position
-    if (game.state === 'playing' && pointerActive) {
-      const worldPt = renderer.screenToWorld(pointerScreenX, pointerScreenY, game.camera);
-      game.setHumanTarget(worldPt.x, worldPt.y);
+      if (joy.hasDir) {
+        // Analog joystick steering; magnitude scales speed
+        game.setHumanDirection(joy.dirX, joy.dirY, joy.mag);
+      } else if (pointerActive) {
+        const worldPt = renderer.screenToWorld(pointerScreenX, pointerScreenY, game.camera);
+        game.setHumanTarget(worldPt.x, worldPt.y);
+      }
     }
 
     game.update(dt);
