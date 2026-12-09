@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Dasgar.io — Eat, Split &amp; Dominate</title>
+  <meta name="description" content="Dasgar.io is a fast-paced Agar.io clone. Eat pellets, split-kill rivals, shoot viruses, and climb to #1 on the leaderboard!" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%234361ee' stroke='%231e1b4b' stroke-width='6'/%3E%3Cpath d='M18 39 L16 24 L25 31 L32 18 L39 31 L48 24 L46 39 Z' fill='%23fbbf24' stroke='%2392400e' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- Fullscreen Game Canvas -->
+  <canvas id="gameCanvas" aria-label="Dasgar.io game arena"></canvas>
+
+  <!-- In-Game HUD -->
+  <div id="hud" class="hud hidden">
+    <!-- Top-left quick controls -->
+    <div class="hud-top-left">
+      <button id="btnHudMenu" class="hud-icon-btn" title="Lobby / Menu (Esc)">
+        <span>Menu</span>
+      </button>
+      <button id="btnHudMute" class="hud-icon-btn" title="Toggle Sound">
+        <span id="muteLabel">SFX: On</span>
+      </button>
+      <button id="btnHudTheme" class="hud-icon-btn" title="Toggle Dark/Light Theme">
+        <span id="themeLabel">Dark</span>
+      </button>
+      <span id="spectateBanner" class="spectate-pill hidden">Spectating #1 · Press Play to join</span>
+    </div>
+
+    <!-- Top-right Leaderboard -->
+    <aside class="leaderboard-card" aria-label="Leaderboard">
+      <div class="leaderboard-header">
+        <span class="leaderboard-title">Leaderboard</span>
+        <span id="hudModeBadge" class="mode-badge">FFA</span>
+      </div>
+      <div id="teamBar" class="team-bar hidden" aria-label="Team dominance">
+        <div id="teamSeg0" class="team-seg red" style="width: 33.3%"></div>
+        <div id="teamSeg1" class="team-seg green" style="width: 33.3%"></div>
+        <div id="teamSeg2" class="team-seg blue" style="width: 33.4%"></div>
+      </div>
+      <ol id="leaderboardList" class="leaderboard-list"></ol>
+    </aside>
+
+    <!-- Bottom-left Player Stats -->
+    <div id="scoreCard" class="score-card">
+      <div class="score-row">
+        <span class="score-label">Mass</span>
+        <span id="hudMass" class="score-value">24</span>
+      </div>
+      <div class="score-sub">
+        <span>Rank <strong id="hudRank">—</strong></span>
+        <span>·</span>
+        <span>Cells <strong id="hudCells">1</strong>/16</span>
+      </div>
+    </div>
+
+    <!-- Bottom-center Controls Hint -->
+    <div class="controls-hint" id="controlsHint">
+      <span><kbd>Mouse</kbd> Move</span>
+      <span><kbd>Space</kbd> Split</span>
+      <span><kbd>W</kbd> Eject Mass</span>
+      <span><kbd>Esc</kbd> Menu</span>
+    </div>
+
+    <!-- Bottom-right Minimap -->
+    <div class="minimap-wrap">
+      <canvas id="minimapCanvas" width="150" height="150"></canvas>
+      <div class="minimap-legend">
+        <span><i class="dot dot-you"></i>You</span>
+        <span><i class="dot dot-leader"></i>#1</span>
+        <span><i class="dot dot-virus"></i>Virus</span>
+      </div>
+    </div>
+
+    <!-- Touch / Mobile Action Buttons -->
+    <div id="mobileActions" class="mobile-actions hidden">
+      <button id="btnMobileEject" class="mobile-btn eject" type="button">Eject<br /><small>W</small></button>
+      <button id="btnMobileSplit" class="mobile-btn split" type="button">Split<br /><small>Space</small></button>
+    </div>
+  </div>
+
+  <!-- Main Lobby Overlay -->
+  <div id="lobbyOverlay" class="overlay">
+    <div class="lobby-card">
+      <header class="brand-header">
+        <h1 class="brand-title">Dasgar<span>.io</span></h1>
+        <p class="brand-subtitle">Eat pellets, split rivals, outsmart viruses, rule the arena.</p>
+      </header>
+
+      <div class="player-setup">
+        <button id="btnOpenSkins" class="skin-trigger" type="button" title="Choose Skin &amp; Color">
+          <canvas id="selectedSkinPreview" width="68" height="68"></canvas>
+          <span class="skin-trigger-badge">Skin</span>
+        </button>
+
+        <div class="input-group">
+          <label for="nicknameInput" class="sr-only">Nickname</label>
+          <input
+            id="nicknameInput"
+            type="text"
+            maxlength="18"
+            placeholder="Enter nickname..."
+            autocomplete="off"
+          />
+          <div class="mode-pills" id="modePills" role="radiogroup" aria-label="Game mode">
+            <button type="button" class="mode-pill active" data-mode="ffa">FFA</button>
+            <button type="button" class="mode-pill" data-mode="teams">Teams</button>
+            <button type="button" class="mode-pill" data-mode="experimental">Experimental</button>
+            <button type="button" class="mode-pill" data-mode="turbo">Turbo</button>
+          </div>
+        </div>
+      </div>
+
+      <p id="modeDescription" class="mode-description">
+        Classic Free-For-All — eat everyone and climb to #1.
+      </p>
+
+      <div class="action-row">
+        <button id="btnPlay" class="btn btn-primary" type="button">Play</button>
+        <button id="btnSpectate" class="btn btn-secondary" type="button">Spectate</button>
+      </div>
+
+      <details class="settings-panel" open>
+        <summary>Display &amp; Audio Settings</summary>
+        <div class="settings-grid">
+          <label class="toggle-item">
+            <input type="checkbox" id="optDarkMode" checked />
+            <span>Dark Theme</span>
+          </label>
+          <label class="toggle-item">
+            <input type="checkbox" id="optSound" checked />
+            <span>Sound FX</span>
+          </label>
+          <label class="toggle-item">
+            <input type="checkbox" id="optShowMass" checked />
+            <span>Show Mass</span>
+          </label>
+          <label class="toggle-item">
+            <input type="checkbox" id="optShowNames" checked />
+            <span>Show Names</span>
+          </label>
+          <label class="toggle-item">
+            <input type="checkbox" id="optShowSkins" checked />
+            <span>Show Skins</span>
+          </label>
+          <label class="toggle-item">
+            <input type="checkbox" id="optWobble" checked />
+            <span>Jelly Wobble</span>
+          </label>
+        </div>
+      </details>
+
+      <footer class="lobby-tips">
+        <strong>Pro Tips:</strong> Press <kbd>Space</kbd> to split-launch at smaller blobs. Press <kbd>W</kbd> to shoot mass into green viruses (7 hits launches a virus!). Hide under viruses while small.
+      </footer>
+    </div>
+  </div>
+
+  <!-- Skin Picker Modal -->
+  <div id="skinModal" class="overlay modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="skinModalTitle">
+    <div class="modal-card skin-modal-card">
+      <div class="modal-header">
+        <h2 id="skinModalTitle">Choose Your Skin</h2>
+        <button id="btnCloseSkins" class="icon-close" type="button" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="color-picker-section">
+        <span class="section-label">Blob Color (Classic Skin)</span>
+        <div id="colorSwatches" class="color-swatches"></div>
+      </div>
+
+      <div id="skinGrid" class="skin-grid"></div>
+    </div>
+  </div>
+
+  <!-- Game Over Modal -->
+  <div id="gameOverOverlay" class="overlay modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle">
+    <div class="modal-card gameover-card">
+      <div class="gameover-badge">Eaten!</div>
+      <h2 id="gameOverTitle">You were absorbed</h2>
+      <p id="killedByText" class="killed-by">Eliminated by <strong>BlobKing</strong></p>
+
+      <div class="stats-grid">
+        <div class="stat-box">
+          <span class="stat-label">Peak Mass</span>
+          <strong id="statPeakMass" class="stat-val">0</strong>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Best Rank</span>
+          <strong id="statBestRank" class="stat-val">#—</strong>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Time Survived</span>
+          <strong id="statTime" class="stat-val">0:00</strong>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Blobs Eaten</span>
+          <strong id="statCellsEaten" class="stat-val">0</strong>
+        </div>
+      </div>
+
+      <div class="action-row">
+        <button id="btnPlayAgain" class="btn btn-primary" type="button">Play Again</button>
+        <button id="btnBackToLobby" class="btn btn-secondary" type="button">Lobby</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Scripts (classic order works over HTTP and file://) -->
+  <script src="js/config.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/skins.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
