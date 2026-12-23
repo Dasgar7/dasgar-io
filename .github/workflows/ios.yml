@@ -29,10 +29,17 @@ jobs:
       - name: Build unsigned app
         run: |
           cd build/ios
-          xcodebuild -project DasgarIO.xcodeproj -scheme DasgarIO -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          PROJ=$(find . -maxdepth 2 -name "*.xcodeproj" | head -1)
+          if [ -z "$PROJ" ]; then
+            echo "::error title=No xcodeproj::$(find . -maxdepth 3 | head -30 | tr '\n' '|')"
+            exit 1
+          fi
+          SCHEME=$(basename "$PROJ" .xcodeproj)
+          cd "$(dirname "$PROJ")"
+          xcodebuild -project "$SCHEME.xcodeproj" -scheme "$SCHEME" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > xb.log 2>&1 || { echo "::error title=xcodebuild::$(grep -E 'error:|ERROR|FAILED' xb.log | head -12 | tr '\n' '|')"; exit 1; }
           mkdir -p Payload
           cp -R dd/Build/Products/Release-iphoneos/*.app Payload/
-          zip -qr ../../DasgarIO-unsigned.ipa Payload
+          zip -qr "$GITHUB_WORKSPACE/DasgarIO-unsigned.ipa" Payload
       - uses: actions/upload-artifact@v4
         with:
           name: DasgarIO-ipa
