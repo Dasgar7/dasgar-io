@@ -77,44 +77,129 @@ func _player_cells() -> Array:
 	return cells.filter(func(c): return c.owner == 0 and c.kind == "cell")
 
 # ---------- UI ----------
+# Layout mirrors the reference screenshot: pause + emoji top-left, podium top-right,
+# zoom pill on the left edge, split above eject at the right.
+var paused_game := false
+var zoom_mult := 1.0
+var slider_ctrl: Control
+var lb_panel: Control
+var slider_touch := -1
+
+func _place(c: Control, ax: float, ay: float, cx: float, cy: float, w: float, h: float) -> void:
+	# anchor point (ax, ay in 0..1) plus pixel center offset (cx, cy)
+	c.anchor_left = ax; c.anchor_right = ax; c.anchor_top = ay; c.anchor_bottom = ay
+	c.offset_left = cx - w / 2.0; c.offset_right = cx + w / 2.0
+	c.offset_top = cy - h / 2.0; c.offset_bottom = cy + h / 2.0
+
+func _icon_btn(kind: String, ax: float, ay: float, cx: float, cy: float, d: float, round_: bool, cb: Callable) -> Control:
+	var b := Control.new(); b.mouse_filter = Control.MOUSE_FILTER_STOP
+	_place(b, ax, ay, cx, cy, d, d)
+	b.draw.connect(func():
+		var r := d / 2.0
+		var col := Color(1, 1, 1, 0.16)
+		var ink := Color(1, 1, 1, 0.75)
+		if round_:
+			b.draw_circle(Vector2(r, r), r, col)
+			b.draw_arc(Vector2(r, r), r - 2, 0, TAU, 40, Color(1, 1, 1, 0.3), 3.0)
+		else:
+			b.draw_rect(Rect2(0, 0, d, d), col, true)
+			b.draw_rect(Rect2(1, 1, d - 2, d - 2), Color(1, 1, 1, 0.3), false, 3.0)
+		match kind:
+			"pause":
+				b.draw_rect(Rect2(d * 0.32, d * 0.25, d * 0.12, d * 0.5), ink, true)
+				b.draw_rect(Rect2(d * 0.56, d * 0.25, d * 0.12, d * 0.5), ink, true)
+			"emoji":
+				b.draw_arc(Vector2(r, r), d * 0.3, 0, TAU, 32, ink, 4.0)
+				b.draw_circle(Vector2(d * 0.4, d * 0.42), 4.0, ink)
+				b.draw_circle(Vector2(d * 0.6, d * 0.42), 4.0, ink)
+				b.draw_arc(Vector2(r, d * 0.52), d * 0.15, 0.2, PI - 0.2, 12, ink, 3.0)
+			"podium":
+				b.draw_rect(Rect2(d * 0.38, d * 0.3, d * 0.24, d * 0.45), ink, true)
+				b.draw_rect(Rect2(d * 0.16, d * 0.45, d * 0.22, d * 0.3), ink, true)
+				b.draw_rect(Rect2(d * 0.62, d * 0.52, d * 0.22, d * 0.23), ink, true)
+			"split":
+				b.draw_arc(Vector2(r - d * 0.14, r), d * 0.16, 0, TAU, 24, ink, 4.0)
+				b.draw_arc(Vector2(r + d * 0.14, r), d * 0.16, 0, TAU, 24, ink, 4.0)
+				b.draw_line(Vector2(r, d * 0.25), Vector2(r, d * 0.75), ink, 3.0)
+			"eject":
+				b.draw_arc(Vector2(r, r), d * 0.28, 0, TAU, 32, ink, 4.0)
+				b.draw_line(Vector2(r, d * 0.12), Vector2(r, d * 0.3), ink, 4.0)
+				b.draw_line(Vector2(r, d * 0.7), Vector2(r, d * 0.88), ink, 4.0)
+				b.draw_line(Vector2(d * 0.12, r), Vector2(d * 0.3, r), ink, 4.0)
+				b.draw_line(Vector2(d * 0.7, r), Vector2(d * 0.88, r), ink, 4.0)
+				b.draw_circle(Vector2(r, r), 6.0, ink)
+	)
+	b.gui_input.connect(func(e):
+		if (e is InputEventScreenTouch and e.pressed) or (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT):
+			cb.call()
+	)
+	ui.add_child(b)
+	return b
+
 func _build_ui() -> void:
 	ui = CanvasLayer.new(); add_child(ui)
-	score_label = Label.new(); score_label.position = Vector2(24, 18)
+	# top-left: pause, emoji, score
+	_icon_btn("pause", 0.0, 0.0, 70, 50, 66, false, func(): paused_game = not paused_game)
+	_icon_btn("emoji", 0.0, 0.0, 70, 128, 66, false, func(): pass)
+	score_label = Label.new(); score_label.position = Vector2(118, 18)
 	score_label.add_theme_font_size_override("font_size", 28); ui.add_child(score_label)
-	lb_label = Label.new(); lb_label.add_theme_font_size_override("font_size", 20)
-	lb_label.anchor_left = 1.0; lb_label.anchor_right = 1.0; lb_label.offset_left = -260; lb_label.offset_top = 18
-	ui.add_child(lb_label)
-	joy_base = _circle_ctrl(90, Color(1,1,1,0.12)); joy_base.visible = false; ui.add_child(joy_base)
-	joy_knob = _circle_ctrl(40, Color(1,1,1,0.35)); joy_knob.visible = false; ui.add_child(joy_knob)
-	_make_btn("SPLIT", Vector2(-190, -200), _do_split)
-	_make_btn("EJECT", Vector2(-340, -120), _do_eject)
+	# top-right: podium toggles leaderboard
+	_icon_btn("podium", 1.0, 0.0, -70, 50, 66, false, func(): lb_panel.visible = not lb_panel.visible)
+	lb_panel = Control.new(); lb_panel.visible = false
+	lb_panel.anchor_left = 1.0; lb_panel.anchor_right = 1.0
+	lb_panel.offset_left = -280; lb_panel.offset_right = -20; lb_panel.offset_top = 96; lb_panel.offset_bottom = 330
+	var bg := ColorRect.new(); bg.color = Color(0, 0, 0, 0.45); bg.set_anchors_preset(Control.PRESET_FULL_RECT); lb_panel.add_child(bg)
+	lb_label = Label.new(); lb_label.add_theme_font_size_override("font_size", 20); lb_label.position = Vector2(14, 8)
+	lb_panel.add_child(lb_label); ui.add_child(lb_panel)
+	# left edge zoom pill
+	slider_ctrl = Control.new(); slider_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(slider_ctrl, 0.0, 0.5, 48, 0, 54, 190)
+	slider_ctrl.draw.connect(func():
+		var w := 54.0; var h := 190.0
+		slider_ctrl.draw_rect(Rect2(0, w / 2, w, h - w), Color(1, 1, 1, 0.14), true)
+		slider_ctrl.draw_circle(Vector2(w / 2, w / 2), w / 2, Color(1, 1, 1, 0.14))
+		slider_ctrl.draw_circle(Vector2(w / 2, h - w / 2), w / 2, Color(1, 1, 1, 0.14))
+		var t := inverse_lerp(2.0, 0.5, zoom_mult)
+		slider_ctrl.draw_circle(Vector2(w / 2, w / 2 + t * (h - w)), 8.0, Color("35e0a1"))
+	)
+	ui.add_child(slider_ctrl)
+	# right: split (upper), eject (lower)
+	_icon_btn("split", 1.0, 0.649, -110, 0, 112, true, _do_split)
+	_icon_btn("eject", 1.0, 0.849, -200, 0, 112, true, _do_eject)
 	dead_panel = Control.new(); dead_panel.set_anchors_preset(Control.PRESET_FULL_RECT); dead_panel.visible = false
-	var shade := ColorRect.new(); shade.color = Color(0,0,0,0.6); shade.set_anchors_preset(Control.PRESET_FULL_RECT); dead_panel.add_child(shade)
+	var shade := ColorRect.new(); shade.color = Color(0, 0, 0, 0.6); shade.set_anchors_preset(Control.PRESET_FULL_RECT); dead_panel.add_child(shade)
 	var again := Button.new(); again.text = "Play again"; again.custom_minimum_size = Vector2(260, 90)
 	again.add_theme_font_size_override("font_size", 32)
 	again.set_anchors_preset(Control.PRESET_CENTER); again.position = Vector2(-130, -45)
 	again.pressed.connect(_new_game); dead_panel.add_child(again)
 	ui.add_child(dead_panel)
 
-func _circle_ctrl(r: float, col: Color) -> Control:
-	var c := Control.new(); c.custom_minimum_size = Vector2(r*2, r*2); c.size = Vector2(r*2, r*2)
-	c.set_meta("r", r); c.set_meta("col", col)
-	c.draw.connect(func(): c.draw_circle(Vector2(r, r), r, col))
-	return c
+func _slider_rect() -> Rect2:
+	var vp := get_viewport().get_visible_rect().size
+	return Rect2(21, vp.y * 0.5 - 95, 54, 190)
 
-func _make_btn(txt: String, off: Vector2, cb: Callable) -> void:
-	var b := Button.new(); b.text = txt; b.custom_minimum_size = Vector2(130, 130)
-	b.add_theme_font_size_override("font_size", 24)
-	b.anchor_left = 1.0; b.anchor_right = 1.0; b.anchor_top = 1.0; b.anchor_bottom = 1.0
-	b.offset_left = off.x; b.offset_top = off.y; b.offset_right = off.x + 130; b.offset_bottom = off.y + 130
-	b.pressed.connect(cb); b.focus_mode = Control.FOCUS_NONE
-	ui.add_child(b)
+func _in_ui_zone(pos: Vector2) -> bool:
+	var vp := get_viewport().get_visible_rect().size
+	if pos.x > vp.x - 330 and pos.y > vp.y * 0.5: return true
+	if pos.x < 130 and pos.y < 180: return true
+	if pos.x > vp.x - 140 and pos.y < 130: return true
+	return false
 
 # ---------- input ----------
 func _input(e: InputEvent) -> void:
 	var vp := get_viewport().get_visible_rect().size
+	if e is InputEventScreenTouch and e.pressed and _slider_rect().grow(20).has_point(e.position):
+		slider_touch = e.index
+		_set_zoom_from(e.position.y)
+		return
+	if e is InputEventScreenDrag and e.index == slider_touch:
+		_set_zoom_from(e.position.y)
+		return
+	if e is InputEventScreenTouch and not e.pressed and e.index == slider_touch:
+		slider_touch = -1
+		return
 	if e is InputEventScreenTouch:
-		if e.pressed and e.position.x < vp.x * 0.5 and joy_touch == -1:
+		if e.pressed and e.position.x < vp.x * 0.5 and joy_touch == -1 and not _in_ui_zone(e.position):
 			joy_touch = e.index; joy_active = true; joy_origin = e.position
 			joy_base.position = e.position - Vector2(90, 90); joy_knob.position = e.position - Vector2(40, 40)
 			joy_base.visible = true; joy_knob.visible = true
@@ -128,6 +213,12 @@ func _input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode == KEY_SPACE: _do_split()
 		elif e.keycode == KEY_W: _do_eject()
+
+func _set_zoom_from(y: float) -> void:
+	var r := _slider_rect()
+	var t := clampf((y - r.position.y - 27.0) / (r.size.y - 54.0), 0.0, 1.0)
+	zoom_mult = lerpf(2.0, 0.5, t)
+	slider_ctrl.queue_redraw()
 
 func _aim_point(from: Vector2) -> Vector2:
 	if joy_active and joy_vec.length() > 0.05:
@@ -183,6 +274,8 @@ func _eject_from(c: Cell, aim: Vector2) -> void:
 
 # ---------- simulation ----------
 func _process(delta: float) -> void:
+	if paused_game:
+		return
 	accum += minf(delta, 0.25)
 	while accum >= P.TICK:
 		accum -= P.TICK
@@ -322,7 +415,7 @@ func _update_camera() -> void:
 	for c in pcs: scale_sum += c.size
 	var z := clampf(pow(minf(64.0 / scale_sum, 1.0), 0.4) * 1.0, 0.15, 1.2)
 	cam.position = cam.position.lerp(com, 0.2)
-	cam.zoom = cam.zoom.lerp(Vector2(z, z) * 1.0, 0.05)
+	cam.zoom = cam.zoom.lerp(Vector2(z, z) * zoom_mult, 0.05)
 	var m := 0.0
 	for c in pcs: m += P.mass(c.size)
 	score_label.text = "Mass %d" % int(m)
