@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   ipa:
     runs-on: macos-latest
@@ -44,3 +46,10 @@ jobs:
         with:
           name: DasgarIO-ipa
           path: DasgarIO-unsigned.ipa
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-ios
+          name: Dasgar.io iOS unsigned IPA (latest)
+          files: DasgarIO-unsigned.ipa
+          prerelease: true

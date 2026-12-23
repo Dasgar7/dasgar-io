@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -58,3 +60,10 @@ jobs:
         with:
           name: DasgarIO-apk
           path: build/android/DasgarIO.apk
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-android
+          name: Dasgar.io Android (latest)
+          files: build/android/DasgarIO.apk
+          prerelease: true
