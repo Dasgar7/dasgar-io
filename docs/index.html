@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dasgar.io - Download</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 30% 20%,#14224a,#0b1020 60%);color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{width:min(560px,92vw);text-align:center;padding:40px 0}
+.logo{width:120px;height:120px;border-radius:50%;background:#35e0a1;margin:0 auto 24px;position:relative;box-shadow:0 0 60px #35e0a155}
+.logo:before,.logo:after{content:"";position:absolute;top:42px;width:16px;height:16px;border-radius:50%;background:#0b1020}
+.logo:before{left:36px}.logo:after{right:36px}
+h1{font-size:44px;margin:0 0 8px;letter-spacing:-1px}
+p{color:#b8c2e0;margin:0 0 32px;font-size:18px}
+.btn{display:block;margin:14px auto;padding:18px 24px;border-radius:16px;font-size:20px;font-weight:700;text-decoration:none;color:#0b1020;background:#35e0a1;transition:transform .15s}
+.btn:active{transform:scale(.97)}
+.btn.ios{background:#fff}
+small{display:block;margin-top:28px;color:#8793b8;line-height:1.5;font-size:14px}
+</style></head><body><div class="wrap">
+<div class="logo"></div>
+<h1>Dasgar.io</h1>
+<p>Eat. Split. Grow. Native on your phone.</p>
+<a class="btn" id="a" href="https://github.com/Dasgar7/dasgar-io/releases/download/latest-android/DasgarIO.apk">Download for Android (APK)</a>
+<a class="btn ios" id="i" href="https://github.com/Dasgar7/dasgar-io/releases/download/latest-ios/DasgarIO-unsigned.ipa">Download for iOS (IPA)</a>
+<small>Android: open the file and allow installs from your browser when asked.<br>
+iOS: the IPA is unsigned. Sign and install it with your own signing tool, for example Gsign or Sideloadly.</small>
+</div>
+<script>
+var ua=navigator.userAgent;
+if(/iPhone|iPad/.test(ua)){document.getElementById('i').style.order=-1;document.querySelector('.wrap').insertBefore(document.getElementById('i'),document.getElementById('a'))}
+</script>
+</body></html>
