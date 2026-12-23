@@ -113,6 +113,9 @@ func _icon_btn(kind: String, ax: float, ay: float, cx: float, cy: float, d: floa
 				b.draw_circle(Vector2(d * 0.4, d * 0.42), 4.0, ink)
 				b.draw_circle(Vector2(d * 0.6, d * 0.42), 4.0, ink)
 				b.draw_arc(Vector2(r, d * 0.52), d * 0.15, 0.2, PI - 0.2, 12, ink, 3.0)
+			"chat":
+				b.draw_rect(Rect2(d * 0.2, d * 0.24, d * 0.6, d * 0.38), ink, false, 4.0)
+				b.draw_colored_polygon(PackedVector2Array([Vector2(d * 0.34, d * 0.62), Vector2(d * 0.34, d * 0.8), Vector2(d * 0.5, d * 0.62)]), ink)
 			"podium":
 				b.draw_rect(Rect2(d * 0.38, d * 0.3, d * 0.24, d * 0.45), ink, true)
 				b.draw_rect(Rect2(d * 0.16, d * 0.45, d * 0.22, d * 0.3), ink, true)
@@ -141,6 +144,8 @@ func _build_ui() -> void:
 	# top-left: pause, emoji, score
 	_icon_btn("pause", 0.0, 0.0, 70, 50, 66, false, func(): paused_game = not paused_game)
 	_icon_btn("emoji", 0.0, 0.0, 70, 128, 66, false, func(): pass)
+	_icon_btn("chat", 0.0, 0.0, 70, 206, 66, false, _open_chat)
+	_build_chat()
 	score_label = Label.new(); score_label.position = Vector2(118, 18)
 	score_label.add_theme_font_size_override("font_size", 28); ui.add_child(score_label)
 	# top-right: podium toggles leaderboard
@@ -173,6 +178,47 @@ func _build_ui() -> void:
 	again.set_anchors_preset(Control.PRESET_CENTER); again.position = Vector2(-130, -45)
 	again.pressed.connect(_new_game); dead_panel.add_child(again)
 	ui.add_child(dead_panel)
+
+var chat_box: LineEdit
+var chat_log: Label
+var chat_lines: Array = []   # [text, expires_tick]
+var bubbles: Array = []      # [owner, text, expires_tick]
+var bot_replies := ["gg","nice one","lol","come here","split me, I dare you","watch the virus","feed me","brb","ez","oops"]
+
+func _build_chat() -> void:
+	chat_log = Label.new(); chat_log.add_theme_font_size_override("font_size", 20)
+	chat_log.anchor_top = 1.0; chat_log.anchor_bottom = 1.0
+	chat_log.offset_left = 24; chat_log.offset_top = -260; chat_log.offset_bottom = -90; chat_log.offset_right = 520
+	chat_log.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	ui.add_child(chat_log)
+	chat_box = LineEdit.new(); chat_box.visible = false; chat_box.placeholder_text = "Say something..."
+	chat_box.max_length = 60; chat_box.add_theme_font_size_override("font_size", 24)
+	chat_box.anchor_top = 1.0; chat_box.anchor_bottom = 1.0
+	chat_box.offset_left = 24; chat_box.offset_right = 520; chat_box.offset_top = -80; chat_box.offset_bottom = -24
+	chat_box.text_submitted.connect(_send_chat)
+	ui.add_child(chat_box)
+
+func _open_chat() -> void:
+	chat_box.visible = true
+	chat_box.grab_focus()
+	if DisplayServer.is_touchscreen_available():
+		DisplayServer.virtual_keyboard_show("")
+
+func _send_chat(t: String) -> void:
+	t = t.strip_edges()
+	chat_box.text = ""; chat_box.visible = false; chat_box.release_focus()
+	if DisplayServer.is_touchscreen_available(): DisplayServer.virtual_keyboard_hide()
+	if t == "": return
+	_say(0, t)
+	if rng.randf() < 0.6:
+		var o := rng.randi_range(1, BOT_COUNT)
+		_say(o, bot_replies[rng.randi() % bot_replies.size()])
+
+func _say(o: int, t: String) -> void:
+	var nm := "You" if o == 0 else bot_names[(o - 1) % bot_names.size()]
+	chat_lines.append(["%s: %s" % [nm, t], tick + 25 * 8])
+	if chat_lines.size() > 6: chat_lines.pop_front()
+	bubbles.append([o, t, tick + 25 * 4])
 
 func _slider_rect() -> Rect2:
 	var vp := get_viewport().get_visible_rect().size
@@ -419,6 +465,11 @@ func _update_camera() -> void:
 	var m := 0.0
 	for c in pcs: m += P.mass(c.size)
 	score_label.text = "Mass %d" % int(m)
+	chat_lines = chat_lines.filter(func(l): return l[1] > tick)
+	bubbles = bubbles.filter(func(b): return b[2] > tick)
+	var cl := ""
+	for l in chat_lines: cl += l[0] + "\n"
+	chat_log.text = cl
 	var board := {}
 	for c in cells:
 		if c.kind == "cell": board[c.owner] = board.get(c.owner, 0.0) + P.mass(c.size)
@@ -429,6 +480,17 @@ func _update_camera() -> void:
 		var o: int = arr[i]
 		s += "%d. %s  %d\n" % [i + 1, "You" if o == 0 else bot_names[(o - 1) % bot_names.size()], int(board[o])]
 	lb_label.text = s
+
+func _draw_bubbles() -> void:
+	for b in bubbles:
+		var best: Cell = null
+		for c in cells:
+			if c.owner == b[0] and c.kind == "cell" and (best == null or c.size > best.size): best = c
+		if best == null: continue
+		var w := 14.0 * b[1].length() + 24.0
+		var r := Rect2(best.pos + Vector2(-w / 2.0, -best.size - 70.0), Vector2(w, 44.0))
+		draw_rect(r, Color(1, 1, 1, 0.9), true)
+		draw_string(ThemeDB.fallback_font, r.position + Vector2(12, 31), b[1], HORIZONTAL_ALIGNMENT_LEFT, w, 26, Color("0b1020"))
 
 func _draw() -> void:
 	var half := ARENA / 2.0
@@ -454,3 +516,4 @@ func _draw() -> void:
 				if c.owner > 0 and c.size > 50.0:
 					var nm: String = bot_names[(c.owner - 1) % bot_names.size()]
 					draw_string(ThemeDB.fallback_font, c.pos + Vector2(-c.size * 0.6, 8), nm, HORIZONTAL_ALIGNMENT_CENTER, c.size * 1.2, int(clampf(c.size * 0.4, 14, 60)), Color.WHITE)
+	_draw_bubbles()
