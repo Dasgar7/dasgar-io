@@ -1,0 +1,39 @@
+name: Build iOS unsigned IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  ipa:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.3 and templates
+        run: |
+          curl -sL -o godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_macos.universal.zip
+          unzip -q godot.zip
+          curl -sL -o tpl.tpz https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+          mkdir -p "$HOME/Library/Application Support/Godot/export_templates"
+          unzip -q tpl.tpz -d tpl
+          mv tpl/templates "$HOME/Library/Application Support/Godot/export_templates/4.3.stable"
+      - name: Icon
+        run: |
+          brew install librsvg >/dev/null
+          rsvg-convert -w 1024 -h 1024 icon.svg -o icon.png
+      - name: Export Xcode project
+        run: |
+          mkdir -p build/ios
+          ./Godot.app/Contents/MacOS/Godot --headless --import || true
+          ./Godot.app/Contents/MacOS/Godot --headless --export-release "iOS" build/ios/DasgarIO.ipa || true
+          ls -R build/ios | head -40
+      - name: Build unsigned app
+        run: |
+          cd build/ios
+          xcodebuild -project DasgarIO.xcodeproj -scheme DasgarIO -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir -p Payload
+          cp -R dd/Build/Products/Release-iphoneos/*.app Payload/
+          zip -qr ../../DasgarIO-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DasgarIO-ipa
+          path: DasgarIO-unsigned.ipa

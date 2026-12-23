@@ -1,7 +1,7 @@
 extends Node2D
 # Dasgar.io - native Arena mode. Physics in AgarPhysics (25 Hz fixed tick).
 
-const P := AgarPhysics
+const P = preload("res://scripts/physics.gd")
 const ARENA := 6000.0
 const FOOD_COUNT := 700
 const VIRUS_COUNT := 14
@@ -215,7 +215,7 @@ func _send_chat(t: String) -> void:
 		_say(o, bot_replies[rng.randi() % bot_replies.size()])
 
 func _say(o: int, t: String) -> void:
-	var nm := "You" if o == 0 else bot_names[(o - 1) % bot_names.size()]
+	var nm: String = "You" if o == 0 else bot_names[(o - 1) % bot_names.size()]
 	chat_lines.append(["%s: %s" % [nm, t], tick + 25 * 8])
 	if chat_lines.size() > 6: chat_lines.pop_front()
 	bubbles.append([o, t, tick + 25 * 4])
@@ -441,7 +441,7 @@ func _bot_move(b: Cell) -> void:
 		var thr := false
 		for t in cells:
 			if t == b: continue
-			var d := (t.pos - b.pos).length()
+			var d: float = (t.pos - b.pos).length()
 			if d > 900.0: continue
 			if t.kind == "cell" and t.owner != b.owner and t.size > b.size * 1.15:
 				threat += (b.pos - t.pos).normalized() * 1000.0; thr = true
@@ -487,7 +487,7 @@ func _draw_bubbles() -> void:
 		for c in cells:
 			if c.owner == b[0] and c.kind == "cell" and (best == null or c.size > best.size): best = c
 		if best == null: continue
-		var w := 14.0 * b[1].length() + 24.0
+		var w: float = 14.0 * b[1].length() + 24.0
 		var r := Rect2(best.pos + Vector2(-w / 2.0, -best.size - 70.0), Vector2(w, 44.0))
 		draw_rect(r, Color(1, 1, 1, 0.9), true)
 		draw_string(ThemeDB.fallback_font, r.position + Vector2(12, 31), b[1], HORIZONTAL_ALIGNMENT_LEFT, w, 26, Color("0b1020"))
