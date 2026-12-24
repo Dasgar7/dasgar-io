@@ -33,15 +33,18 @@ class Game {
   Offset _rand() => Offset(rng.nextDouble() * 2 - 1, rng.nextDouble() * 2 - 1) * (half - 150);
   Color _color() => Color(const [0xffff1744,0xffff9100,0xffffd600,0xff76ff03,0xff00e5ff,0xff2979ff,0xff651fff,0xfff500ff,0xffff4081][rng.nextInt(9)]);
   void _food() => cells.add(Cell(Kind.food, _rand(), 10 + rng.nextDouble() * 5, _color()));
-  void _spawn(int o) => cells.add(Cell(Kind.cell, _rand(), o == 0 ? 64 : 45 + rng.nextDouble() * 80, o == 0 ? const Color(0xff1fd69a) : _color(), o));
+  void _spawn(int o) {
+    var p = _rand();
+    if (o == 0) p = Offset.zero;
+    while (o > 0 && (p - center()).distance < 900) { p = _rand(); }
+    cells.add(Cell(Kind.cell, p, o == 0 ? 64 : 40 + rng.nextDouble() * 35, o == 0 ? const Color(0xff1fd69a) : _color(), o));
+  }
 
   void reset() {
     cells.clear(); _aim.clear(); tick = 0; _lastEject = -9; dead = false;
     for (var i = 0; i < foodCount; i++) { _food(); }
     for (var i = 0; i < 16; i++) { cells.add(Cell(Kind.virus, _rand(), 100, const Color(0xff33ff33))); }
     for (var i = 0; i <= bots; i++) { _spawn(i); }
-    cells.lastWhere((c) => c.owner == 0).pos = Offset.zero;
-    cells.lastWhere((c) => c.owner == 0).prev = Offset.zero;
   }
 
   Iterable<Cell> owned(int o) => cells.where((c) => c.owner == o);
@@ -174,6 +177,8 @@ class Game {
         } else if ((t.kind == Kind.cell || t.kind == Kind.virus) && e.size <= t.size * 1.15) {
           continue;
         }
+        // Five second spawn shield for the player.
+        if (t.owner == 0 && e.owner != 0 && t.kind == Kind.cell && tick < 125) continue;
         t.dead = true;
         e.size = min(1500, sqrt(e.size * e.size + t.size * t.size));
         if (t.kind == Kind.virus) _pop(e, born);

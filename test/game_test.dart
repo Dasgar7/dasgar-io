@@ -29,4 +29,9 @@ void main() {
     print('ms per tick: $ms');
     expect(ms, lessThan(8));
   });
+  test('idle player survives the first 20 seconds', () {
+    final g = Game();
+    for (var i = 0; i < 500; i++) { g.step(); }
+    expect(g.dead, false);
+  });
 }
