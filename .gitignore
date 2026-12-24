@@ -1,4 +1,7 @@
-.godot/
+.dart_tool/
 build/
+/android/
+/ios/
 *.apk
 *.ipa
+pubspec.lock
