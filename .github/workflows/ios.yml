@@ -22,7 +22,7 @@ jobs:
         run: |
           mkdir -p build/ios
           ./Godot.app/Contents/MacOS/Godot --headless --import || true
-          ./Godot.app/Contents/MacOS/Godot --headless --export-release "iOS" build/ios/DasgarIO.ipa || true
+          ./Godot.app/Contents/MacOS/Godot --headless --export-release "iOS" build/ios/DasgarIO.ipa > export.log 2>&1 || true
           ls -R build/ios | head -40
       - name: Build unsigned app
         run: |
@@ -33,6 +33,10 @@ jobs:
             exit 1
           fi
           SCHEME=$(basename "$PROJ" .xcodeproj)
+          if ! xcodebuild -list -project "$PROJ" > list.log 2>&1; then
+            echo "::error title=project::$( (grep -E 'ERROR|error' ../../export.log | head -8; plutil -lint "$PROJ/project.pbxproj"; grep -E 'error|reason|parse' list.log | head -8; grep -n '\$[a-z_]' "$PROJ/project.pbxproj" | head -8) 2>&1 | tr '\n' '|')"
+            exit 1
+          fi
           cd "$(dirname "$PROJ")"
           xcodebuild -project "$SCHEME.xcodeproj" -scheme "$SCHEME" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > xb.log 2>&1 || { echo "::error title=xcodebuild::$(grep -E 'error:|ERROR|FAILED' xb.log | head -12 | tr '\n' '|')"; exit 1; }
           mkdir -p Payload
