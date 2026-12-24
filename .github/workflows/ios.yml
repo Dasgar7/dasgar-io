@@ -18,10 +18,6 @@ jobs:
           mkdir -p "$HOME/Library/Application Support/Godot/export_templates"
           unzip -q tpl.tpz -d tpl
           mv tpl/templates "$HOME/Library/Application Support/Godot/export_templates/4.3.stable"
-      - name: Icon
-        run: |
-          brew install librsvg >/dev/null
-          rsvg-convert -w 1024 -h 1024 icon.svg -o icon.png
       - name: Export Xcode project
         run: |
           mkdir -p build/ios
