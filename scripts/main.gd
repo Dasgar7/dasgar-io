@@ -16,8 +16,12 @@ class Cell:
 	var boost_dir := Vector2.ZERO
 	var boost_dist := 0.0
 	var age := 0
+	var prev := Vector2.INF
 
 var cells: Array = []
+var grid := {}
+var frame := 0
+const GCELL := 256.0
 var accum := 0.0
 var tick := 0
 var mouse_world := Vector2.ZERO
@@ -329,11 +333,33 @@ func _process(delta: float) -> void:
 	_update_camera()
 	queue_redraw()
 
+func _ipos(c: Cell) -> Vector2:
+	if c.prev == Vector2.INF: return c.pos
+	return c.prev.lerp(c.pos, clampf(accum / P.TICK, 0.0, 1.0))
+
+func _build_grid() -> void:
+	grid.clear()
+	for c in cells:
+		var k := Vector2i(int(floor(c.pos.x / GCELL)), int(floor(c.pos.y / GCELL)))
+		if grid.has(k): grid[k].append(c)
+		else: grid[k] = [c]
+
+func _near(pt: Vector2, r: float) -> Array:
+	var out: Array = []
+	var x0 := int(floor((pt.x - r) / GCELL)); var x1 := int(floor((pt.x + r) / GCELL))
+	var y0 := int(floor((pt.y - r) / GCELL)); var y1 := int(floor((pt.y + r) / GCELL))
+	for gx in range(x0, x1 + 1):
+		for gy in range(y0, y1 + 1):
+			var k := Vector2i(gx, gy)
+			if grid.has(k): out.append_array(grid[k])
+	return out
+
 func _step() -> void:
 	tick += 1
-	var pcs := _player_cells()
+	_build_grid()
 	for c in cells:
 		c.age += 1
+		c.prev = c.pos
 		if c.kind == "cell":
 			if c.owner == 0:
 				c.pos = P.move_user(c.pos, c.size, _aim_point(c.pos) if (joy_active or not DisplayServer.is_touchscreen_available()) else c.pos)
@@ -386,10 +412,11 @@ func _soft_push() -> void:
 
 func _resolve_eats() -> void:
 	var removed := {}
+	_build_grid()
 	var eaters: Array = cells.filter(func(c): return c.kind == "cell" or c.kind == "virus")
 	for e in eaters:
 		if removed.has(e): continue
-		for t in cells:
+		for t in _near(e.pos, e.size + 1.0):
 			if t == e or removed.has(t): continue
 			if e.kind == "virus":
 				if t.kind == "pellet":
@@ -439,7 +466,7 @@ func _bot_move(b: Cell) -> void:
 		var bd := 1e18
 		var threat := Vector2.ZERO
 		var thr := false
-		for t in cells:
+		for t in _near(b.pos, 900.0):
 			if t == b: continue
 			var d: float = (t.pos - b.pos).length()
 			if d > 900.0: continue
@@ -455,13 +482,15 @@ func _update_camera() -> void:
 	var pcs := _player_cells()
 	if pcs.is_empty(): return
 	var com := Vector2.ZERO; var tot := 0.0
-	for c in pcs: com += c.pos * c.size; tot += c.size
+	for c in pcs: com += _ipos(c) * c.size; tot += c.size
 	com /= tot
 	var scale_sum := 0.0
 	for c in pcs: scale_sum += c.size
 	var z := clampf(pow(minf(64.0 / scale_sum, 1.0), 0.4) * 1.0, 0.15, 1.2)
 	cam.position = cam.position.lerp(com, 0.2)
 	cam.zoom = cam.zoom.lerp(Vector2(z, z) * zoom_mult, 0.05)
+	frame += 1
+	if frame % 8 != 0: return
 	var m := 0.0
 	for c in pcs: m += P.mass(c.size)
 	score_label.text = "Mass %d" % int(m)
@@ -494,26 +523,37 @@ func _draw_bubbles() -> void:
 
 func _draw() -> void:
 	var half := ARENA / 2.0
+	var vp := get_viewport().get_visible_rect().size
+	var ext := vp / cam.zoom.x * 0.5 + Vector2(80, 80)
+	var vis := Rect2(cam.position - ext, ext * 2.0)
 	draw_rect(Rect2(-half, -half, ARENA, ARENA), Color("0b1020"), true)
 	var step := 100.0
-	var x := -half
-	while x <= half:
-		draw_line(Vector2(x, -half), Vector2(x, half), Color(1,1,1,0.05), 2.0); x += step
-	var y := -half
-	while y <= half:
-		draw_line(Vector2(-half, y), Vector2(half, y), Color(1,1,1,0.05), 2.0); y += step
+	var y0 := maxf(vis.position.y, -half); var y1 := minf(vis.end.y, half)
+	var x0 := maxf(vis.position.x, -half); var x1 := minf(vis.end.x, half)
+	var x := floorf(x0 / step) * step
+	while x <= x1:
+		draw_line(Vector2(x, y0), Vector2(x, y1), Color(1, 1, 1, 0.05), 2.0); x += step
+	var y := floorf(y0 / step) * step
+	while y <= y1:
+		draw_line(Vector2(x0, y), Vector2(x1, y), Color(1, 1, 1, 0.05), 2.0); y += step
 	draw_rect(Rect2(-half, -half, ARENA, ARENA), Color("35e0a1"), false, 8.0)
-	var sorted: Array = cells.duplicate()
-	sorted.sort_custom(func(a, b): return a.size < b.size)
-	for c in sorted:
+	var drawn: Array = []
+	for c in cells:
+		var pp := _ipos(c)
+		if pp.x + c.size < vis.position.x or pp.x - c.size > vis.end.x or pp.y + c.size < vis.position.y or pp.y - c.size > vis.end.y: continue
+		drawn.append([c.size, c, pp])
+	drawn.sort_custom(func(a, b): return a[0] < b[0])
+	for d in drawn:
+		var c: Cell = d[1]
+		var pp: Vector2 = d[2]
 		if c.kind == "virus":
-			draw_circle(c.pos, c.size, Color("1a8f33"))
-			draw_arc(c.pos, c.size, 0, TAU, 48, Color("33ff55"), 6.0)
+			draw_circle(pp, c.size, Color("1a8f33"))
+			draw_arc(pp, c.size, 0, TAU, 32, Color("33ff55"), 6.0)
 		else:
-			draw_circle(c.pos, c.size, c.color)
+			draw_circle(pp, c.size, c.color)
 			if c.kind == "cell":
-				draw_arc(c.pos, c.size - 3.0, 0, TAU, 48, c.color.darkened(0.3), 6.0)
+				draw_arc(pp, c.size - 3.0, 0, TAU, 32, c.color.darkened(0.3), 6.0)
 				if c.owner > 0 and c.size > 50.0:
 					var nm: String = bot_names[(c.owner - 1) % bot_names.size()]
-					draw_string(ThemeDB.fallback_font, c.pos + Vector2(-c.size * 0.6, 8), nm, HORIZONTAL_ALIGNMENT_CENTER, c.size * 1.2, int(clampf(c.size * 0.4, 14, 60)), Color.WHITE)
+					draw_string(ThemeDB.fallback_font, pp + Vector2(-c.size * 0.6, 8), nm, HORIZONTAL_ALIGNMENT_CENTER, c.size * 1.2, int(clampf(c.size * 0.4, 14, 60)), Color.WHITE)
 	_draw_bubbles()
