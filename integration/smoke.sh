@@ -3,6 +3,6 @@ adb install build/app/outputs/flutter-apk/app-release.apk || fail install
 adb logcat -c
 adb shell am start -W -n com.dasgar.dasgar_io/.MainActivity || fail start
 sleep 25
-adb shell input swipe 250 500 450 450 2500 || echo swipe-failed
+(adb shell input swipe 312 520 520 480 6000 &) ; sleep 3
 adb exec-out screencap -p > screen.png || fail screencap
 adb shell pidof com.dasgar.dasgar_io || fail crashed

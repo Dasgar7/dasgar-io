@@ -220,6 +220,18 @@ class _Painter extends CustomPainter {
         _text(canvas, '${i + 1}. ${o == 0 ? 'You' : Game.names[o - 1]}', Offset(size.width - 100, 76.0 + i * 22), 16, dark: true);
       }
     }
+    // Grey direction arrow just outside your cells, like a compass needle.
+    if (g.stick.distance > .05 && !g.dead) {
+      var r = 40.0;
+      for (final c in g.owned(0)) { r = max(r, (c.at(a) - cam).distance + c.size); }
+      final dir = g.stick.direction;
+      final tip = size.center(Offset.zero) + Offset.fromDirection(dir, r * k + 34);
+      canvas.drawPath(Path()..addPolygon([
+        tip,
+        tip + Offset.fromDirection(dir + 2.5, 26),
+        tip + Offset.fromDirection(dir - 2.5, 26),
+      ], true), Paint()..color = const Color(0x99808894));
+    }
     final base = s.stickBase ?? home;
     canvas.drawCircle(base, 56, Paint()..color = const Color(0x22506080));
     canvas.drawCircle(base, 56, Paint()..style = PaintingStyle.stroke..strokeWidth = 2..color = const Color(0x55506080));
