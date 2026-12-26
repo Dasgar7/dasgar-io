@@ -34,4 +34,32 @@ void main() {
     for (var i = 0; i < 500; i++) { g.step(); }
     expect(g.dead, false);
   });
+  test('viruses respawn', () {
+    final g = Game();
+    g.cells.removeWhere((c) => c.kind == Kind.virus);
+    for (var i = 0; i < 25 * Game.virusCount; i++) { g.step(); }
+    expect(g.cells.where((c) => c.kind == Kind.virus).length, Game.virusCount);
+  });
+  test('centred stick gathers split cells', () {
+    final g = Game();
+    g.cells.removeWhere((c) => c.owner != 0);
+    g.owned(0).single.size = 200;
+    g.stick = const Offset(1, 0);
+    g.split();
+    for (var i = 0; i < 20; i++) { g.step(); }
+    double gap() => (g.owned(0).first.pos - g.owned(0).last.pos).distance;
+    final before = gap();
+    g.stick = Offset.zero;
+    for (var i = 0; i < 100; i++) { g.step(); }
+    expect(gap(), lessThan(before));
+  });
+  test('a huge cell still moves and is capped', () {
+    final g = Game();
+    g.cells.removeWhere((c) => c.owner != 0);
+    final me = g.owned(0).single..size = Game.maxSize;
+    g.stick = const Offset(1, 0);
+    g.step();
+    expect(me.pos.dx, greaterThan(3));
+    expect(me.size, lessThanOrEqualTo(Game.maxSize));
+  });
 }

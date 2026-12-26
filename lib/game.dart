@@ -8,6 +8,7 @@ class Cell {
   final Kind kind;
   Offset pos, prev, dir = Offset.zero;
   double size, boost = 0;
+  late double shown = size;
   final Color color;
   final int owner;
   int age = 0;
@@ -18,7 +19,9 @@ class Cell {
 
 /// Vanilla-style physics at 25 ticks per second (ported from MultiOgar).
 class Game {
-  static const half = 3000.0, tickSec = .04, bots = 20, foodCount = 900;
+  static const half = 3000.0, tickSec = .04, bots = 20, foodCount = 900, virusCount = 16;
+  static const maxSize = 1414.2136; // 20,000 mass
+  Offset lastDir = const Offset(1, 0);
   final rng = Random(7);
   final cells = <Cell>[];
   final _grid = <int, List<Cell>>{};
@@ -40,10 +43,17 @@ class Game {
     cells.add(Cell(Kind.cell, p, o == 0 ? 64 : 40 + rng.nextDouble() * 35, o == 0 ? const Color(0xff1fd69a) : _color(), o));
   }
 
+  void _virus() {
+    var p = _rand();
+    while ((p - center()).distance < 500) { p = _rand(); }
+    cells.add(Cell(Kind.virus, p, 100, const Color(0xff33ff33)));
+  }
+
   void reset() {
+    stick = Offset.zero;
     cells.clear(); _aim.clear(); tick = 0; _lastEject = -9; dead = false;
     for (var i = 0; i < foodCount; i++) { _food(); }
-    for (var i = 0; i < 16; i++) { cells.add(Cell(Kind.virus, _rand(), 100, const Color(0xff33ff33))); }
+    for (var i = 0; i < virusCount; i++) { _virus(); }
     for (var i = 0; i <= bots; i++) { _spawn(i); }
   }
 
@@ -55,7 +65,7 @@ class Game {
     return w == 0 ? Offset.zero : sum / w;
   }
 
-  Offset _heading() => stick.distance > .05 ? stick / stick.distance : const Offset(1, 0);
+  Offset _heading() => stick.distance > .05 ? stick / stick.distance : lastDir;
 
   void split() {
     final mine = owned(0).toList();
@@ -68,7 +78,7 @@ class Game {
   }
 
   void eject() {
-    if (tick - _lastEject < 3) return;
+    if (tick - _lastEject < 2) return;
     _lastEject = tick;
     for (final c in owned(0).toList()) {
       if (c.size < 60) continue;
@@ -81,7 +91,8 @@ class Game {
   void _move(Cell c, Offset target) {
     final d = target - c.pos;
     if (d.distance < 1) return;
-    final speed = 2.1106 / pow(c.size, .449) * 40;
+    // 80% of vanilla speed, with a floor so huge cells never feel frozen.
+    final speed = max(4.0, 2.1106 / pow(c.size, .449) * 32);
     c.pos += d / d.distance * speed * min(d.distance, 32) / 32;
   }
 
@@ -104,15 +115,15 @@ class Game {
   void step() {
     tick++;
     final com = center();
-    final push = stick.distance.clamp(0.0, 1.0);
+    if (stick.distance > .05) lastDir = stick / stick.distance;
+    var spread = 0.0;
+    for (final c in owned(0)) { spread = max(spread, (c.pos - com).distance); }
     _index();
     for (final c in cells) {
       c.prev = c.pos; c.age++;
-      if (c.owner == 0 && push > .05) {
-        // Aim far along the stick from the group center so split cells stay together.
-        final t = com + _heading() * 600;
-        final d = t - c.pos;
-        _move(c, c.pos + d / d.distance * 32 * push);
+      if (c.owner == 0 && c.kind == Kind.cell) {
+        // Every cell chases one point. Bring the stick near its middle and they gather.
+        _move(c, com + stick * (spread + 250));
       } else if (c.owner > 0) {
         if (tick % 10 == c.owner % 10 || !_aim.containsKey(c.owner)) _think(c);
         _move(c, _aim[c.owner]!);
@@ -133,6 +144,7 @@ class Game {
         if (c.kind == Kind.cell && c.size > 32) c.size = max(32, c.size * sqrt(.998));
       }
       for (var n = cells.where((c) => c.kind == Kind.food).length; n < foodCount; n++) { _food(); }
+      if (cells.where((c) => c.kind == Kind.virus).length < virusCount) _virus();
       for (var i = 1; i <= bots; i++) { if (owned(i).isEmpty) _spawn(i); }
     }
     dead = owned(0).isEmpty;
@@ -180,7 +192,7 @@ class Game {
         // Ten second spawn shield for the player.
         if (t.owner == 0 && e.owner != 0 && t.kind == Kind.cell && tick < 250) continue;
         t.dead = true;
-        e.size = min(1500, sqrt(e.size * e.size + t.size * t.size));
+        e.size = min(maxSize, sqrt(e.size * e.size + t.size * t.size));
         if (t.kind == Kind.virus) _pop(e, born);
       }
     }

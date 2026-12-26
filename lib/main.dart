@@ -28,6 +28,7 @@ class _GameState extends State<GameScreen> with SingleTickerProviderStateMixin {
   double saidUntil = 0, time = 0;
   int? stickId;
   Offset? stickBase;
+  bool feeding = false;
 
   @override
   void initState() {
@@ -41,15 +42,17 @@ class _GameState extends State<GameScreen> with SingleTickerProviderStateMixin {
     if (!paused && !game.dead) {
       acc += dt;
       while (acc >= Game.tickSec) {
+        if (feeding) game.eject();
         game.step(); acc -= Game.tickSec;
         if (game.dead) setState(() {});
       }
       alpha = acc / Game.tickSec;
     }
+    for (final c in game.cells) { c.shown += (c.size - c.shown) * min(1, dt * 9); }
     final total = game.owned(0).fold(0.0, (s, c) => s + c.size);
     if (total > 0) {
       final target = pow(min(64 / total, 1), .4) * userZoom;
-      zoom += (target - zoom) * min(1, dt * 6);
+      zoom += (target - zoom) * min(1, dt * 3);
     }
     frame.value++;
   }
@@ -74,7 +77,6 @@ class _GameState extends State<GameScreen> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final home = Offset(size.width * .15, size.height * .72);
     return Scaffold(
       resizeToAvoidBottomInset: false,
       body: Stack(children: [
@@ -82,7 +84,7 @@ class _GameState extends State<GameScreen> with SingleTickerProviderStateMixin {
           child: Listener(
             behavior: HitTestBehavior.opaque,
             onPointerDown: (e) {
-              if (stickId != null || e.localPosition.dx > size.width / 2) return;
+              // The joystick appears under the newest finger, anywhere on screen.
               stickId = e.pointer; stickBase = e.localPosition;
             },
             onPointerMove: (e) {
@@ -92,7 +94,7 @@ class _GameState extends State<GameScreen> with SingleTickerProviderStateMixin {
             },
             onPointerUp: _release,
             onPointerCancel: _release,
-            child: RepaintBoundary(child: CustomPaint(painter: _Painter(this, home))),
+            child: RepaintBoundary(child: CustomPaint(painter: _Painter(this))),
           ),
         ),
         Positioned(left: 44, top: 10, child: Column(children: [
@@ -111,7 +113,11 @@ class _GameState extends State<GameScreen> with SingleTickerProviderStateMixin {
           ))),
         ),
         Positioned(right: 54, bottom: size.height * .30, child: _button(Icons.call_split, game.split, d: 72, round: true)),
-        Positioned(right: 112, bottom: 18, child: _button(Icons.gps_fixed, game.eject, d: 72, round: true)),
+        Positioned(right: 112, bottom: 18, child: Listener(
+          onPointerUp: (_) => feeding = false,
+          onPointerCancel: (_) => feeding = false,
+          child: _button(Icons.gps_fixed, () { feeding = true; game.eject(); }, d: 72, round: true),
+        )),
         if (chatting)
           Positioned(left: 100, right: 100, top: 12, child: TextField(
             autofocus: true, maxLength: 40,
@@ -129,7 +135,7 @@ class _GameState extends State<GameScreen> with SingleTickerProviderStateMixin {
 
   void _release(PointerEvent e) {
     if (e.pointer != stickId) return;
-    stickId = null; stickBase = null; game.stick = Offset.zero;
+    stickId = null; stickBase = null; // keep moving, like the original
   }
 }
 
@@ -145,9 +151,8 @@ TextPainter _label(String s, double fs, bool dark) => _labels.putIfAbsent('$s|${
     });
 
 class _Painter extends CustomPainter {
-  _Painter(this.s, this.home) : super(repaint: s.frame);
+  _Painter(this.s) : super(repaint: s.frame);
   final _GameState s;
-  final Offset home;
 
   void _text(Canvas c, String t, Offset at, double fs, {bool dark = false}) {
     final p = _label(t, fs, dark);
@@ -168,7 +173,7 @@ class _Painter extends CustomPainter {
     final g = s.game, a = s.alpha;
     // The camera is the group center itself, so your cell never drifts on screen.
     final cam = g.center(a);
-    final k = s.zoom * size.height / 700;
+    final k = s.zoom * size.height / 850;
     canvas.drawColor(const Color(0xfff2f8ff), BlendMode.src);
     canvas.save();
     canvas.translate(size.width / 2, size.height / 2);
@@ -195,9 +200,9 @@ class _Painter extends CustomPainter {
         canvas.restore();
         continue;
       }
-      canvas.drawCircle(p, c.size, paint);
+      canvas.drawCircle(p, c.shown, paint);
       if (c.kind != Kind.cell) continue;
-      canvas.drawCircle(p, c.size - 2, Paint()..style = PaintingStyle.stroke..strokeWidth = 4..color = Color.lerp(c.color, Colors.black, .2)!);
+      canvas.drawCircle(p, c.shown - 2, Paint()..style = PaintingStyle.stroke..strokeWidth = 4..color = Color.lerp(c.color, Colors.black, .2)!);
       if (c.owner == 0) {
         final u = c.size / 100;
         canvas.drawPath(Path()..addPolygon([for (final q in const [Offset(14, -68), Offset(-36, 8), Offset(-4, 8), Offset(-16, 68), Offset(36, -14), Offset(4, -14)]) p + q * u], true),
@@ -220,22 +225,27 @@ class _Painter extends CustomPainter {
         _text(canvas, '${i + 1}. ${o == 0 ? 'You' : Game.names[o - 1]}', Offset(size.width - 100, 76.0 + i * 22), 16, dark: true);
       }
     }
-    // Grey direction arrow just outside your cells, like a compass needle.
+    // Small grey arrow tucked against the edge of your cells.
     if (g.stick.distance > .05 && !g.dead) {
-      var r = 40.0;
-      for (final c in g.owned(0)) { r = max(r, (c.at(a) - cam).distance + c.size); }
       final dir = g.stick.direction;
-      final tip = size.center(Offset.zero) + Offset.fromDirection(dir, r * k + 34);
+      var r = 0.0;
+      for (final c in g.owned(0)) {
+        final d = c.at(a) - cam;
+        r = max(r, d.dx * cos(dir) + d.dy * sin(dir) + c.shown);
+      }
+      final len = (r * k * .26).clamp(9.0, 16.0);
+      final tail = size.center(Offset.zero) + Offset.fromDirection(dir, r * k + 5);
       canvas.drawPath(Path()..addPolygon([
-        tip,
-        tip + Offset.fromDirection(dir + 2.5, 26),
-        tip + Offset.fromDirection(dir - 2.5, 26),
-      ], true), Paint()..color = const Color(0x99808894));
+        tail + Offset.fromDirection(dir, len),
+        tail + Offset.fromDirection(dir + pi / 2, len * .65),
+        tail + Offset.fromDirection(dir - pi / 2, len * .65),
+      ], true), Paint()..color = const Color(0x88909399));
     }
-    final base = s.stickBase ?? home;
-    canvas.drawCircle(base, 56, Paint()..color = const Color(0x22506080));
-    canvas.drawCircle(base, 56, Paint()..style = PaintingStyle.stroke..strokeWidth = 2..color = const Color(0x55506080));
-    canvas.drawCircle(base + g.stick * 50, 26, Paint()..color = const Color(0x88506080));
+    final base = s.stickBase;
+    if (base != null) {
+      canvas.drawCircle(base, 46, Paint()..color = const Color(0x22606468));
+      canvas.drawCircle(base + g.stick * 50, 22, Paint()..color = const Color(0x55606468));
+    }
   }
 
   @override
